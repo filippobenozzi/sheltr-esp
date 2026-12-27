@@ -80,6 +80,8 @@ class SheltrBus {
   int8_t dePin() const { return dePin_; }
   uint32_t timeoutMs() const { return timeoutMs_; }
   const String &lastError() const { return lastError_; }
+  // Linea ferma a 0: a riposo sta a 1. Mancano i 12 V al transceiver, o A e B sono scambiati.
+  bool stuckLow() const { return stuckLow_; }
 
  private:
   Result transact(const uint8_t *raw, bool waitResponse, Validator validator);
@@ -90,6 +92,7 @@ class SheltrBus {
   // Prossimo byte delle schede, -1 se non ce ne sono.
   int read();
   void keepForListen();
+  void watchIdleLevel();
 
   HardwareSerial *serial_ = nullptr;
   volatile LinkHandler link_ = nullptr;
@@ -111,6 +114,9 @@ class SheltrBus {
   size_t listenUsed_ = 0;
   uint32_t listenLastByteAt_ = 0;
   uint32_t lastRxAt_ = 0;
+  bool idleLevel_ = true;
+  uint32_t idleSince_ = 0;
+  volatile bool stuckLow_ = false;
   uint32_t triggers_ = 0;
   uint16_t lastTrigger_ = 0;
 };

@@ -28,6 +28,11 @@ void SheltrBus::reconfigure(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t b
   // Col DR154 sulla stessa linea un messaggio del portale puo' arrivare mentre il loop e'
   // occupato: 2 KB sono due secondi di traffico. (Si imposta solo a seriale chiusa.)
   serial_->setRxBufferSize(2048);
+#if SHELTR_BUS_ECHO
+  // Sul Cerebro Remote questo pin all'accensione e' l'uscita della console del chip, e la
+  // seriale non la spegne: resterebbe a tenere bassa la linea contro il transceiver, sordi.
+  if (rxPin_ >= 0) pinMode(rxPin_, INPUT_PULLUP);
+#endif
   serial_->begin(baud_, SERIAL_8N1, rxPin_, txPin_);
 #if SHELTR_BUS_ECHO
   if (rxPin_ >= 0) gpio_pullup_en(static_cast<gpio_num_t>(rxPin_));  // riposo stabile
@@ -174,6 +179,17 @@ SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Val
 
   if (mutex_ != nullptr) xSemaphoreTake(mutex_, portMAX_DELAY);
 
+  if (link_ != nullptr) {
+    // Il DR154 non ascolta prima di parlare: se sta consegnando un messaggio del portale si
+    // aspetta che finisca, altrimenti si perdono tutti e due.
+    const uint32_t startedAt = millis();
+    while (true) {
+      pump();
+      const uint32_t now = millis();
+      if ((now - lastRxAt_ >= 6 && !splitter_.receiving(now)) || now - startedAt > 1500) break;
+      delay(2);
+    }
+  }
   keepForListen();
   write(raw, protocol::FRAME_LEN);
   sent_++;
@@ -233,7 +249,7 @@ SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Val
   } else if (used > 0) {
     result.error = F("Risposta protocollo non valida");
   } else {
-    result.error = F("Nessuna risposta dal bus");
+    result.error = stuckLow_ ? F("Linea RS485 ferma: controlla i 12 V e i fili A e B") : F("Nessuna risposta dal bus");
   }
   lastError_ = result.error;
   return result;
@@ -287,8 +303,27 @@ bool parseAsciiScenario(const uint8_t *data, size_t length, uint16_t &scenario) 
 
 }  // namespace
 
+// Dove il transceiver e' a bordo, a riposo l'ingresso sta a 1 anche senza niente collegato.
+// Se resta a 0 non si sente nessuno e, senza dirlo, sembrerebbe solo che le schede e il
+// modulo non rispondono: mancano i 12 V, o qualcuno e' collegato con A e B scambiati.
+void SheltrBus::watchIdleLevel() {
+#if SHELTR_BUS_ECHO
+  if (rxPin_ < 0) return;
+  const bool level = gpio_get_level(static_cast<gpio_num_t>(rxPin_)) != 0;
+  const uint32_t now = millis();
+  if (level != idleLevel_) {
+    idleLevel_ = level;
+    idleSince_ = now;
+  } else if (now - idleSince_ > 2000 && stuckLow_ == level) {
+    stuckLow_ = !level;
+    Serial.println(stuckLow_ ? F("Bus RS485: linea ferma a 0 (12 V assenti, o A e B scambiati)") : F("Bus RS485: linea a riposo corretta"));
+  }
+#endif
+}
+
 void SheltrBus::listen() {
   if (serial_ == nullptr || trigger_ == nullptr) return;
+  watchIdleLevel();
   // Solo quando il bus è libero: durante una transazione i byte appartengono alla risposta.
   if (mutex_ != nullptr && xSemaphoreTake(mutex_, 0) != pdTRUE) return;
 

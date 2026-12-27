@@ -2521,8 +2521,8 @@
     const via = cloud.transport === "usr" ? "il modulo DR154" : (cloud.host || "il portale");
     const states = {
       off: ["", "Non collegato", "Scegli come si collega e premi Collega: il gateway comparirà nel portale fra i dispositivi in attesa."],
-      connecting: ["warn", "Collegamento…", link.lastError ? "Ultimo tentativo: " + link.lastError : "Mi collego a " + via + "…"],
-      pending: ["warn", "In attesa", "Nel portale: Gestisci → Dispositivi → Aggiungi dispositivo, e scegli " + (cloud.code || "questo gateway") +
+      connecting: ["warn", "Collegamento…", link.lastError ? (cloud.transport === "usr" ? "Da sistemare: " : "Ultimo tentativo: ") + link.lastError : "Mi collego a " + via + "…"],
+      pending: ["warn", "In attesa", "Nel portale: apri l'impianto → Aggiungi dispositivo → Cerebro Remote " + (cloud.transport === "usr" ? "4G" : "LAN") + ", e scegli " + (cloud.code || "questo gateway") +
         (cloud.transport === "usr" ? " (compare con l'IMEI del modulo)." : ".")],
       paired: ["on", "Collegato", "Fa parte di \"" + (cloud.instanceName || cloud.instanceId) + "\". Le notifiche le manda il portale."],
       denied: ["off", "Rifiutato", cloud.lastError || "Il portale ha rifiutato il collegamento."],

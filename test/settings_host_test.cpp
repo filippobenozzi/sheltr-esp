@@ -36,6 +36,7 @@ static const cfg::Board *at(uint8_t address) {
 int main() {
   cfg::begin();
   cfg::Config &config = cfg::config();
+  check(cfg::deviceUid() == "A0B1C2D3E4F5" && cfg::deviceCode() == "ESP-D3E4F5", "codice dal MAC intero");
   check(config.boards.empty() && config.cloud.settingsRevision == 0, "parte vuoto");
 
   // Gateway vuoto: riceve i moduli con nomi, stanze e programmi orari.

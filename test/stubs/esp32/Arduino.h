@@ -96,6 +96,7 @@ using std::min;
 
 inline uint32_t esp_random() { return static_cast<uint32_t>(rand()) * 2654435761u; }
 struct FakeEsp {
-  uint64_t getEfuseMac() const { return 0xF5E4D3C2B1A0ULL; }  // A0:B1:C2:D3:E4:F5
+  // Come lo da' il C6: 8 byte, A0:B1:C2 FF:FE D3:E4:F5.
+  uint64_t getEfuseMac() const { return 0xF5E4D3FEFFC2B1A0ULL; }
 };
 static const FakeEsp ESP;

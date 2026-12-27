@@ -867,6 +867,7 @@ void systemJson(JsonObject out) {
   bus["framesOk"] = Bus.okCount();
   bus["framesError"] = Bus.errorCount();
   bus["lastError"] = Bus.lastError();
+  bus["stuckLow"] = Bus.stuckLow();
   bus["lastPollAgoMs"] = devices::lastPollAt() ? millis() - devices::lastPollAt() : 0;
 
   JsonObject profiles = out["schedules"].to<JsonObject>();

@@ -517,7 +517,12 @@ String newUuid() {
 
 String deviceUid() {
   // MAC di fabbrica (eFuse): c'e' sempre, con o senza WiFi acceso.
-  const uint64_t mac = ESP.getEfuseMac();
+  uint64_t mac = ESP.getEfuseMac();
+#if CONFIG_SOC_IEEE802154_SUPPORTED
+  // I chip con la radio Zigbee (C6) lo danno di 8 byte, con FF:FE in mezzo: senza toglierli
+  // si perderebbero gli ultimi due, cioe' proprio quelli che distinguono una scheda dall'altra.
+  mac = (mac & 0xFFFFFFULL) | ((mac >> 16) & 0xFFFFFF000000ULL);
+#endif
   char text[13];
   snprintf(text, sizeof(text), "%02X%02X%02X%02X%02X%02X", static_cast<uint8_t>(mac), static_cast<uint8_t>(mac >> 8),
            static_cast<uint8_t>(mac >> 16), static_cast<uint8_t>(mac >> 24), static_cast<uint8_t>(mac >> 32),

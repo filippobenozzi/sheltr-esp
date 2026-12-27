@@ -1,3 +1,4 @@
 #pragma once
 
 #define CONFIG_IDF_TARGET_ESP32C6 1
+#define CONFIG_SOC_IEEE802154_SUPPORTED 1

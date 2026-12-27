@@ -678,7 +678,7 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
     // Finche' il portale non ha scritto niente qui, aspetta la nostra configurazione.
     if (!first && current.cloud.settingsRevision == 0) publishCloudConfig();
     if (first) {
-      log_i("Collegato al portale come '%s' (%s)", current.cloud.instanceId.c_str(), current.cloud.instanceName.c_str());
+      Serial.printf("Portale: collegato a %s\n", current.cloud.instanceName.c_str());
       g_cloudConfigPublished = false;
       publishCloudConfig();
       power::publishState();
@@ -698,7 +698,7 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
     g_pending = true;
     g_cloudError = "";
     cloudlink::setAccess(cloudlink::Access::Pending);
-    log_i("In attesa di essere aggiunto a una casa dal portale: %s", cfg::deviceCode().c_str());
+    Serial.printf("Portale: in attesa di essere aggiunto, codice %s\n", cfg::deviceCode().c_str());
     return;
   }
   g_pending = false;

@@ -581,7 +581,11 @@ void statusJson(JsonObject out) {
   out["host"] = g_settings.host;
   out["port"] = g_settings.port;
   out["queued"] = static_cast<uint32_t>(g_out.size());
-  out["lastError"] = g_lastError;
+  if (g_settings.module && SHELTR_USR_ON_BUS && Bus.stuckLow()) {
+    out["lastError"] = F("la linea RS485 del modulo e' ferma: controlla i 12 V e i fili A e B");
+  } else {
+    out["lastError"] = g_lastError;
+  }
 }
 
 }  // namespace cloudlink

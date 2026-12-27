@@ -90,6 +90,10 @@ salvata.
 
 - *Configurazione → Portale Smart Domo Cerebro* mostra lo stato: **Collegamento…** con l'ultimo errore vuol dire che il
   portale non è raggiungibile (indirizzo, porta 7700 chiusa da un firewall, rete senza internet).
+- **la linea RS485 del modulo è ferma** (Cerebro Remote): a riposo sta a 0 invece che a 1, e il gateway non sente nessuno.
+  Controlla prima che ci siano i 12 V (dalla sola USB il modulo non si accende), poi i fili A e B: se sono scambiati il
+  portale vede il modulo, che ci arriva con la sua SIM, ma non le schede né il gateway. A corrente tolta scambia i piedini
+  1 e 2 del connettore bianco, mai il 3 e il 4 (12 V). Lo stesso succede con una scheda al contrario sul connettore verde.
 - Con il modulo DR154: il modulo deve avere la configurazione unica del portale e la stessa velocità
   seriale impostata qui (9600 di default; nel portale, pagina del DR154 → *Diagnostica* → *Seriale del
   modulo*). Sul Cerebro Remote controlla che sia sul **connettore bianco**, non sul verde.
