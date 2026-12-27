@@ -15,8 +15,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    name: Test su host
+    # Il repository ha una copia su un altro server: release e pagina di flash si fanno solo qui.
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compila ed esegue
+        run: |
+          FLAGS="-std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+          Z=boards/zigbee-coordinator/src
+          g++ $FLAGS -I src test/link_codec_host_test.cpp src/link_codec.cpp -o /tmp/link &
+          g++ $FLAGS -I src test/smtp_session_host_test.cpp src/smtp_session.cpp -o /tmp/smtp &
+          g++ $FLAGS -I src test/display_host_test.cpp src/display_layout.cpp -o /tmp/display &
+          g++ $FLAGS -I $Z test/zigbee_coordinator_host_test.cpp $Z/zcl.cpp $Z/device.cpp $Z/tuya.cpp $Z/coordinator.cpp -o /tmp/zigbee &
+          # Da una copia: cosi' gli #include trovano le controfigure in test/stubs.
+          mkdir -p /tmp/orari && cp src/schedules.* /tmp/orari
+          g++ $FLAGS -I /tmp/orari -I test/stubs test/schedules_host_test.cpp /tmp/orari/schedules.cpp -o /tmp/schedules &
+          wait
+          for test in link smtp display zigbee schedules; do timeout 60 /tmp/$test; done
+
   build:
     name: Compila firmware (T-ETH-Lite-ESP32S3)
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -82,10 +104,61 @@ jobs:
           path: dist/
           retention-days: 30
 
+  # Cerebro Remote: gateway (U1) e coordinatore Zigbee (U6). Toolchain diversa dalla LilyGO
+  # (Arduino core 3), quindi un job a parte con la sua cache.
+  remote:
+    name: Compila firmware (Cerebro Remote)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio-arduino3
+          key: pio3-${{ runner.os }}-${{ hashFiles('boards/*/platformio.ini') }}
+          restore-keys: pio3-${{ runner.os }}-
+
+      - name: Installa PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Marca il binario con il tag della release
+        run: |
+          sed -i "s|SHELTR_FW_RELEASE='\"dev\"'|SHELTR_FW_RELEASE='\"${{ needs.build.outputs.tag }}\"'|" boards/cerebro-remote/platformio.ini
+          grep SHELTR_FW_RELEASE boards/cerebro-remote/platformio.ini
+
+      - name: Compila
+        run: |
+          pio run -d boards/cerebro-remote -e cerebro-remote-c6
+          pio run -d boards/zigbee-coordinator -e zigbee-coordinator
+
+      - name: Prepara artefatti
+        run: |
+          mkdir -p dist
+          U1=boards/cerebro-remote/.pio/build/cerebro-remote-c6
+          U6=boards/zigbee-coordinator/.pio/build/zigbee-coordinator
+          cp "$U1/firmware.bin" dist/cerebro-remote-c6-firmware.bin
+          cp "$U1/cerebro-remote-c6-merged.bin" dist/
+          cp "$U6/firmware.bin" dist/cerebro-remote-zigbee-firmware.bin
+          cp "$U6/cerebro-remote-zigbee-merged.bin" dist/
+          ls -la dist
+
+      - name: Pubblica artefatti di build
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-remote
+          path: dist/
+          retention-days: 30
+
   pages:
     name: Pubblica web flasher su GitHub Pages
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [test, build, remote]
     runs-on: ubuntu-latest
     permissions:
       # `contents: read` va ripetuto: dichiarare i permessi nel job sostituisce
@@ -101,7 +174,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: firmware
+          pattern: firmware*
+          merge-multiple: true
           path: dist
 
       - name: Costruisci il sito
@@ -110,13 +184,15 @@ jobs:
         run: |
           mkdir -p _site/firmware
           cp -r site/* _site/
-          cp dist/sheltr-esp-merged.bin _site/firmware/
-          cp dist/sheltr-esp-firmware.bin _site/firmware/
+          cp dist/*-merged.bin dist/*-firmware.bin _site/firmware/
           mkdir -p _site/docs
           cp -r docs/* _site/docs/
           cp README.md _site/docs/
-          sed "s/__VERSION__/${VERSION}/g" site/manifest.template.json > _site/manifest.json
-          rm -f _site/manifest.template.json
+          for template in site/manifest*.template.json; do
+            name="$(basename "$template" .template.json)"
+            sed "s/__VERSION__/${VERSION}/g" "$template" > "_site/${name}.json"
+          done
+          rm -f _site/*.template.json
           echo "${VERSION}" > _site/firmware/VERSION
           ls -R _site | head -50
 
@@ -132,7 +208,7 @@ jobs:
   prerelease:
     name: Pubblica la release di main
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [test, build, remote]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -141,7 +217,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: firmware
+          pattern: firmware*
+          merge-multiple: true
           path: dist
 
       - name: Crea la release
@@ -154,39 +231,45 @@ jobs:
           {
             git log -1 --pretty=format:'%s%n%n%b'
             printf '\n\n'
-            printf -- '- `sheltr-esp-firmware.bin`: aggiornamento OTA (il dispositivo lo scarica da solo da Sistema -> Aggiornamento firmware)\n'
-            printf -- '- `sheltr-esp-merged.bin`: immagine completa da scrivere a `0x0` (flash da seriale o da browser)\n'
+            printf 'I file `-merged.bin` sono immagini complete da scrivere a `0x0` (da seriale o dal browser); i `-firmware.bin` servono all aggiornamento da Sistema -> Aggiornamento firmware, che li scarica da solo.\n\n'
+            printf -- '- `sheltr-esp-*`: Cerebro Lite (LilyGO T-ETH-Lite ESP32S3)\n'
+            printf -- '- `cerebro-remote-c6-*`: Cerebro Remote, gateway (U1)\n'
+            printf -- '- `cerebro-remote-zigbee-*`: Cerebro Remote, coordinatore Zigbee (U6): si aggiorna dalla sua USB\n'
           } > notes.md
           # La release viene ricreata se il workflow viene rilanciato sullo stesso commit.
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" \
-            dist/sheltr-esp-firmware.bin \
-            dist/sheltr-esp-merged.bin \
+            dist/*-firmware.bin \
+            dist/*-merged.bin \
             --target "$GITHUB_SHA" \
-            --title "Sheltr ESP $VERSION" \
+            --title "Cerebro $VERSION" \
             --notes-file notes.md
 
   release:
     name: Allega i binari alla release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [test, build, remote]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: firmware
+          pattern: firmware*
+          merge-multiple: true
           path: dist
 
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/sheltr-esp-merged.bin
-            dist/sheltr-esp-firmware.bin
+            dist/*-merged.bin
+            dist/*-firmware.bin
           body: |
-            Firmware Sheltr ESP ${{ needs.build.outputs.version }} per LilyGO T-ETH-Lite ESP32S3.
+            Firmware Cerebro ${{ needs.build.outputs.version }}.
 
-            - `sheltr-esp-merged.bin`: immagine completa (bootloader + partizioni + app), da scrivere a offset `0x0`
-              oppure direttamente dal browser su https://filippobenozzi.github.io/sheltr-esp/
-            - `sheltr-esp-firmware.bin`: solo applicazione, per l'aggiornamento OTA dall'interfaccia web
+            - `sheltr-esp-*`: Cerebro Lite (LilyGO T-ETH-Lite ESP32S3)
+            - `cerebro-remote-c6-*`: Cerebro Remote, gateway (U1)
+            - `cerebro-remote-zigbee-*`: Cerebro Remote, coordinatore Zigbee (U6)
+
+            I file `-merged.bin` sono immagini complete da scrivere a offset `0x0`, anche dal browser su
+            https://filippobenozzi.github.io/sheltr-esp/; i `-firmware.bin` sono per l'aggiornamento dall'interfaccia web.

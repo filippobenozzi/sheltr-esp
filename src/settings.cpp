@@ -103,33 +103,38 @@ void daysToJson(uint8_t mask, JsonArray out) {
   }
 }
 
+void defaultInputs(std::vector<InputCfg> &inputs) {
+  const int8_t pins[INPUT_COUNT] = SHELTR_INPUT_PINS_DEFAULT;
+  const char *names[INPUT_COUNT] = SHELTR_INPUT_NAMES_DEFAULT;
+  inputs.assign(INPUT_COUNT, InputCfg());
+  for (size_t i = 0; i < INPUT_COUNT; i++) {
+    inputs[i].gpio = pins[i];
+    inputs[i].name = names[i];
+  }
+}
+
 void applyDefaults(Config &target, bool keepNetwork) {
   NetworkCfg network = target.network;
   const String deviceId = target.device.id;  // l'UUID sopravvive al ripristino
   target = Config();
   target.device.id = deviceId.length() ? deviceId : newUuid();
-  target.device.name = "Sheltr ESP";
+  target.device.name = SHELTR_PRODUCT_NAME;
   target.bus.tx = SHELTR_BUS_TX_DEFAULT;
   target.bus.rx = SHELTR_BUS_RX_DEFAULT;
   target.bus.de = SHELTR_BUS_DE_DEFAULT;
   target.cloud.instanceName = target.device.name;
-  target.mqtt.clientId = String("sheltr-") + target.device.id.substring(0, 8);
+  target.mqtt.clientId = String("cerebro-") + target.device.id.substring(0, 8);
   if (keepNetwork) {
     target.network = network;
   } else {
-    target.network.hostname = "sheltr";
+    target.network.hostname = "cerebro";
   }
   // Nessuna scheda predefinita: l'impianto si configura dall'interfaccia.
   target.boards.clear();
   target.sequences.clear();
 
-  // Gli 8 ingressi digitali esistono sempre, disattivati e sui GPIO liberi del connettore.
-  const int8_t inputPins[INPUT_COUNT] = {1, 2, 21, 38, 39, 40, 41, 47};
-  target.inputs.assign(INPUT_COUNT, InputCfg());
-  for (size_t i = 0; i < INPUT_COUNT; i++) {
-    target.inputs[i].gpio = inputPins[i];
-    target.inputs[i].name = String("Ingresso ") + (i + 1);
-  }
+  // Gli 8 ingressi digitali esistono sempre, disattivati e sui GPIO previsti dalla scheda.
+  defaultInputs(target.inputs);
 }
 
 void parseProfile(JsonVariantConst raw, const String &kind, Profile &profile) {
@@ -213,6 +218,7 @@ void parseBoards(JsonArrayConst input, std::vector<Board> &boards) {
     board.channelStart = constrain(toInt(item["channelStart"], 1), 1, maxChannels);
     board.channelEnd = constrain(toInt(item["channelEnd"], maxChannels), board.channelStart,
                                  maxChannels);
+    board.zigbee = toText(item["zigbee"], "");
 
     std::map<uint8_t, JsonObjectConst> saved;
     JsonArrayConst channels = item["channels"].as<JsonArrayConst>();
@@ -316,14 +322,7 @@ void sequenceToJson(const Sequence &sequence, JsonObject out) {
 
 void parseInputs(JsonArrayConst input, std::vector<InputCfg> &inputs) {
   // Gli 8 ingressi esistono sempre: il JSON aggiorna solo quelli presenti.
-  const int8_t defaults[INPUT_COUNT] = {1, 2, 21, 38, 39, 40, 41, 47};
-  if (inputs.size() != INPUT_COUNT) {
-    inputs.assign(INPUT_COUNT, InputCfg());
-    for (size_t i = 0; i < INPUT_COUNT; i++) {
-      inputs[i].gpio = defaults[i];
-      inputs[i].name = String("Ingresso ") + (i + 1);
-    }
-  }
+  if (inputs.size() != INPUT_COUNT) defaultInputs(inputs);
   if (input.isNull()) return;
 
   size_t index = 0;
@@ -438,6 +437,19 @@ Board *findBoardByAddress(uint8_t address) {
     if (board.address == address) return &board;
   }
   return nullptr;
+}
+
+Board *findBoardByZigbee(const String &ieee) {
+  if (!ieee.length()) return nullptr;
+  for (Board &board : g_config.boards) {
+    if (board.zigbee == ieee) return &board;
+  }
+  return nullptr;
+}
+
+bool isZigbeeAddress(uint8_t address) {
+  const Board *board = findBoardByAddress(address);
+  return board != nullptr && board->zigbee.length() > 0;
 }
 
 Sequence *findSequence(const String &sequenceId) {
@@ -735,7 +747,7 @@ bool applyJson(JsonObjectConst input, String &error) {
 
   if (input["network"].is<JsonObjectConst>()) {
     JsonObjectConst network = input["network"];
-    next.network.hostname = slugify(toText(network["hostname"], next.network.hostname), "sheltr");
+    next.network.hostname = slugify(toText(network["hostname"], next.network.hostname), "cerebro");
     next.network.wifiSsid = toText(network["wifiSsid"], next.network.wifiSsid);
     const String wifiPassword = toText(network["wifiPassword"], "");
     if (wifiPassword.length() && wifiPassword != "********") {
@@ -793,7 +805,7 @@ bool applyJson(JsonObjectConst input, String &error) {
       next.mqtt.password = "";
     }
     next.mqtt.clientId = toText(mqtt["clientId"], next.mqtt.clientId);
-    next.mqtt.baseTopic = cleanText(toText(mqtt["baseTopic"], next.mqtt.baseTopic), "sheltr");
+    next.mqtt.baseTopic = cleanText(toText(mqtt["baseTopic"], next.mqtt.baseTopic), "cerebro");
     next.mqtt.discovery = toBool(mqtt["discovery"], next.mqtt.discovery);
     next.mqtt.discoveryPrefix =
         cleanText(toText(mqtt["discoveryPrefix"], next.mqtt.discoveryPrefix), "homeassistant");
@@ -1019,6 +1031,7 @@ void toJson(JsonObject out, bool includeSecrets) {
     item["address"] = board.address;
     item["channelStart"] = board.channelStart;
     item["channelEnd"] = board.channelEnd;
+    if (board.zigbee.length()) item["zigbee"] = board.zigbee;
     JsonArray channels = item["channels"].to<JsonArray>();
     for (const Channel &channel : board.channels) {
       JsonObject entry = channels.add<JsonObject>();
@@ -1096,6 +1109,17 @@ bool begin() {
   if (!applyJson(doc.as<JsonObjectConst>(), message)) {
     log_e("Configurazione rifiutata: %s", message.c_str());
     return false;
+  }
+  // applyJson() ignora l'UUID, perche' da fuori non si puo' cambiare: quello salvato si
+  // riprende qui, altrimenti a ogni avvio il dispositivo avrebbe un'identita' nuova.
+  const String savedId = toText(doc["device"]["id"], "");
+  if (savedId.length()) g_config.device.id = savedId;
+
+  // Il progetto si chiamava Sheltr: i nomi di fabbrica mai personalizzati seguono quello
+  // nuovo, come ha gia' fatto il portale. Hostname, hotspot e password restano quelli
+  // salvati: cambiarli renderebbe irraggiungibile un gateway gia' installato.
+  for (String *name : {&g_config.device.name, &g_config.email.fromName}) {
+    if (*name == "Sheltr ESP") *name = SHELTR_PRODUCT_NAME;
   }
   g_config.revision = 1;
   log_i("Configurazione caricata: %u schede", static_cast<unsigned>(g_config.boards.size()));

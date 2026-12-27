@@ -13,7 +13,7 @@ All'avvio il firmware stampa versione, ID dispositivo, stato di rete e indirizzo
 
 ## Pannello Sistema
 
-`http://sheltr.local` → **Sistema** riassume tutto quello che serve per capire dov'è il problema:
+`http://cerebro.local` → **Sistema** riassume tutto quello che serve per capire dov'è il problema:
 
 - **Prestazioni**: carico del task principale (percentuale di tempo speso a lavorare), media del minuto,
   picco dall'avvio, grafico degli ultimi 60 secondi, cicli al secondo, durata media e massima del ciclo,
@@ -26,7 +26,7 @@ All'avvio il firmware stampa versione, ID dispositivo, stato di rete e indirizzo
 
 ## Problemi comuni
 
-### Il dispositivo non risponde su `sheltr.local`
+### Il dispositivo non risponde su `cerebro.local`
 
 1. Verifica il led del connettore Ethernet e l'IP assegnato dal router.
 2. Prova con l'indirizzo IP: `http://192.168.1.x`.
@@ -35,7 +35,7 @@ All'avvio il firmware stampa versione, ID dispositivo, stato di rete e indirizzo
 
 ### L'hotspot non compare
 
-L'hotspot parte solo se **non** c'è connettività dopo 20 secondi e se «Apri l'hotspot se non c'è
+L'hotspot parte solo se **non** c'è connettività (dopo 20 secondi, se c'è una rete configurata) e se «Apri l'hotspot se non c'è
 connettività» è attivo. Con il cavo Ethernet collegato non si accende: scollegalo per farlo apparire, o
 riattivalo dall'interfaccia.
 
@@ -52,7 +52,7 @@ In ordine di probabilità:
 Prova con il polling grezzo (indirizzo 1):
 
 ```bash
-curl -X POST http://sheltr.local/api/frame -H 'Content-Type: application/json' \
+curl -X POST http://cerebro.local/api/frame -H 'Content-Type: application/json' \
   -d '{"hex":"49 01 40 00 00 00 00 00 00 00 00 00 00 46"}'
 ```
 
@@ -88,7 +88,7 @@ salvata.
 
 ### Il gateway non compare nel portale
 
-- *Configurazione → Sheltr Cloud* mostra lo stato: **Collegamento…** con l'ultimo errore vuol dire che il
+- *Configurazione → Smart Domo Cerebro* mostra lo stato: **Collegamento…** con l'ultimo errore vuol dire che il
   portale non è raggiungibile (indirizzo, porta 7700 chiusa da un firewall, rete senza internet).
 - Con il modulo DR154: il modulo deve avere la configurazione unica del portale e la stessa velocità
   seriale impostata qui (9600 di default; nel portale, pagina del DR154 → *Diagnostica* → *Seriale del
@@ -98,7 +98,8 @@ salvata.
 
 ### OTA fallito
 
-- Carica `sheltr-esp-firmware.bin` (applicazione), non `sheltr-esp-merged.bin`.
+- Carica il file `-firmware.bin` del tuo modello (`sheltr-esp-…` per Cerebro Lite, `cerebro-remote-c6-…` per
+  Cerebro Remote), non il `-merged.bin`.
 - Controlla lo spazio libero della partizione OTA in *Sistema*.
 - Se il dispositivo si riavvia senza aggiornarsi, riflasha da seriale: la configurazione resta salvata su
   LittleFS.
@@ -117,6 +118,6 @@ esptool.py --chip esp32s3 --port /dev/ttyUSB0 erase_flash
 Apri una issue su <https://github.com/filippobenozzi/sheltr-esp/issues> allegando:
 
 - versione firmware (in *Sistema*),
-- output di `curl http://sheltr.local/api/system`,
+- output di `curl http://cerebro.local/api/system`,
 - log seriale dell'avvio,
 - descrizione del bus (TTL o RS485, numero e tipo di schede).

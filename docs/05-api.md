@@ -1,6 +1,6 @@
 # 05 · API HTTP
 
-Base URL: `http://sheltr.local` (oppure l'IP del dispositivo). Tutte le risposte sono JSON.
+Base URL: `http://cerebro.local` (oppure l'IP del dispositivo). Tutte le risposte sono JSON.
 
 > Negli esempi gli id delle schede sono scritti in forma breve (`board-1`) per leggibilità: sul
 > dispositivo sono UUID generati automaticamente, per esempio
@@ -11,11 +11,11 @@ Base URL: `http://sheltr.local` (oppure l'IP del dispositivo). Tutte le risposte
 Se *Richiedi login* è disattivato (default) le API sono aperte sulla rete locale. Con il login attivo:
 
 ```bash
-TOKEN=$(curl -s -X POST http://sheltr.local/api/auth/login \
+TOKEN=$(curl -s -X POST http://cerebro.local/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"sheltr"}' | jq -r .token)
+  -d '{"username":"admin","password":"cerebro"}' | jq -r .token)
 
-curl -H "Authorization: Bearer $TOKEN" http://sheltr.local/api/status
+curl -H "Authorization: Bearer $TOKEN" http://cerebro.local/api/status
 ```
 
 Il token vale 12 ore e si può passare anche come `?token=…` o tramite cookie `sheltr_token`.
@@ -108,7 +108,7 @@ l'attività è recente: è il dato dietro il pallino verde dell'interfaccia.
 |---|---|---|
 | `/api/config` | GET | configurazione completa (password oscurate); con `?secrets=1` include le password ma richiede il token di sistema |
 | `/api/config` | PUT / POST | applica e salva; accetta anche documenti parziali |
-| `/api/cloud/status` | GET | stato del collegamento a Sheltr Cloud: `state` (`off`, `connecting`, `pending`, `paired`, `denied`), `code` (`ESP-XXXXXX`), casa, ultimo errore |
+| `/api/cloud/status` | GET | stato del collegamento a Smart Domo Cerebro: `state` (`off`, `connecting`, `pending`, `paired`, `denied`), `code` (`ESP-XXXXXX`), casa, ultimo errore |
 | `/api/cloud/connect` | POST | `{"transport":"tcp","host":"cloud.miodominio.it"}` oppure `{"transport":"usr"}`: collega al portale |
 | `/api/cloud/disconnect` | POST | scollega (l'abbinamento resta) |
 | `/api/rooms/color` | PUT / POST | `{"room":"Cucina","color":"#d4e5f7"}` |
@@ -118,10 +118,27 @@ l'attività è recente: è il dato dietro il pallino verde dell'interfaccia.
 Il `PUT` accetta solo le sezioni presenti nel corpo: per cambiare il baudrate basta
 
 ```bash
-curl -X PUT http://sheltr.local/api/config \
+curl -X PUT http://cerebro.local/api/config \
   -H 'Content-Type: application/json' \
   -d '{"bus":{"baud":19200}}'
 ```
+
+## Zigbee
+
+Solo su Cerebro Remote (`features.zigbee` in `/api/meta`). Le risposte contengono lo stato aggiornato.
+
+| Metodo e percorso | Corpo | Effetto |
+|---|---|---|
+| `GET /api/zigbee` | — | stato della rete, dispositivi, schede senza dispositivo (`orphans`) |
+| `POST /api/zigbee/pair` | `{"seconds": 180}` | apre la rete ai nuovi dispositivi (0 = chiude, massimo 600) |
+| `POST /api/zigbee/device` | `{"ieee": "00158d…", "name": "…", "address": 201, "scenario": 3}` | cambia nome, indirizzo o scenario; i campi assenti restano |
+| `POST /api/zigbee/retry` | `{"ieee": "00158d…"}` | ripete il riconoscimento |
+| `POST /api/zigbee/remove` | `{"ieee": "00158d…"}` | toglie il dispositivo dalla rete e la sua scheda |
+| `POST /api/zigbee/reset` | — | rifà la rete da zero (serve la password Sistema) |
+
+`ieee` è l'indirizzo del dispositivo come compare in `GET /api/zigbee`: 16 cifre esadecimali.
+
+I dispositivi si comandano con le rotte normali: per il resto dell'API sono schede come le altre.
 
 ## Sistema
 
@@ -146,7 +163,7 @@ ottenuto con la password della sezione Sistema e da passare nell'header `X-Shelt
 | `/api/wifi/scan` | GET | reti WiFi visibili (libera in modalità hotspot) |
 | `/api/wifi/connect` | POST | `{"ssid","password"}` (libera in modalità hotspot) |
 
-## Compatibilità Sheltr Cloud
+## Compatibilità Smart Domo Cerebro
 
 Le stesse rotte esistono anche nella forma `/api/instances/<id>/…` usata dal portale, così l'integrazione
 [sheltr-homeassistant](https://github.com/filippobenozzi/sheltr-homeassistant) può puntare direttamente al
@@ -161,7 +178,7 @@ POST /api/instances/<id>/thermostats/command     PUT  /api/instances/<id>/rooms/
 ```
 
 `<id>` viene ignorato (il dispositivo gestisce una sola istanza): usa l'ID mostrato in *Sistema*.
-Per l'integrazione Home Assistant inserisci come URL del portale `http://sheltr.local` e come ID impianto
+Per l'integrazione Home Assistant inserisci come URL del portale `http://cerebro.local` e come ID impianto
 l'ID del dispositivo; attiva il login se vuoi usare username e password.
 
 ## Codici di errore

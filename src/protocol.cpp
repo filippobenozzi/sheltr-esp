@@ -93,7 +93,7 @@ String formatPayload(const uint8_t *raw, const String &payloadFormat) {
   if (payloadFormat == "frame_hex_compact") return toHex(raw, true);
   if (payloadFormat == "frame_hex_compact_crlf") return toHex(raw, true) + "\r\n";
   if (payloadFormat == "frame_hex_space") return toHex(raw, false);
-  // Default: frame_hex_space_crlf (formato usato dal profilo Sheltr Mini).
+  // Default: frame_hex_space_crlf (formato usato dal profilo dei gateway storici).
   return toHex(raw, false) + "\r\n";
 }
 
@@ -109,6 +109,7 @@ bool decodePoll(const Frame &frame, Poll &poll) {
   poll.temperature = sign * (frame.g[4] + frame.g[5] / 10.0f);
   poll.powerKw = frame.g[7] / 10.0f;
   poll.setpoint = frame.g[8];
+  poll.spare = frame.g[9];
   return true;
 }
 

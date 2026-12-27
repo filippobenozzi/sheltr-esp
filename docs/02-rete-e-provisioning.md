@@ -6,8 +6,8 @@ un **hotspot di configurazione**.
 ## Ethernet (W5500)
 
 - Attiva di fabbrica, indirizzo in **DHCP**.
-- Appena ottiene l'indirizzo, registra il nome mDNS: `http://sheltr.local`.
-- Per usare un IP statico: *Configurazione → Rete*, togli la spunta «Indirizzo automatico (DHCP)» e
+- Appena ottiene l'indirizzo, registra il nome mDNS: `http://cerebro.local`.
+- Per usare un IP statico: *Sistema → Rete*, togli la spunta «Indirizzo automatico (DHCP)» e
   compila IP, gateway, netmask e DNS. Il valore vale sia per Ethernet sia per il WiFi.
 
 Se il cavo non è collegato o non c'è DHCP il led del connettore resta spento e la UI mostra
@@ -15,24 +15,28 @@ Se il cavo non è collegato o non c'è DHCP il led del connettore resta spento e
 
 ## Hotspot e captive portal (primo avvio)
 
-Se dopo **20 secondi** dall'accensione non c'è né Ethernet né WiFi:
+L'hotspot si accende quando non c'è connettività: **subito** se non c'è nessuna rete da provare, dopo
+**20 secondi** se è configurato un WiFi (o l'Ethernet) che non risponde.
 
-1. Il dispositivo accende l'access point `Sheltr-XXXX` (XXXX = ultime cifre del MAC), password
-   `sheltr1234`.
+1. Il dispositivo accende l'access point `Cerebro-XXXX` (XXXX = ultime cifre del MAC), password
+   `cerebro1234`.
 2. Un DNS interno risponde a qualunque dominio con `192.168.4.1`, quindi telefoni e computer aprono
    automaticamente il portale.
-3. Da *Configurazione → Rete → WiFi* scegli la rete (`Cerca` elenca quelle visibili), inserisci la
-   password e premi **Connetti ora**.
-4. Appena la connessione riesce l'hotspot si spegne e il dispositivo resta raggiungibile su
-   `http://sheltr.local` (o sull'IP mostrato nell'intestazione).
+3. Il pannello **Collega il dispositivo al WiFi** è il primo della pagina: scegli la rete fra quelle
+   trovate, inserisci la password e premi **Collega**.
+4. Se la connessione riesce, dopo 20 secondi l'hotspot si spegne e il dispositivo resta raggiungibile su
+   `http://cerebro.local` (o sull'IP mostrato nell'intestazione).
 
-SSID, password e comportamento dell'hotspot si cambiano in *Configurazione → Rete → Hotspot*. Se
+Mentre l'hotspot è aperto il WiFi configurato viene riprovato ogni minuto, ma solo se non c'è nessuno
+collegato: la ricerca sposta la radio di canale e farebbe cadere il telefono.
+
+SSID, password e comportamento dell'hotspot si cambiano in *Sistema → Rete → Hotspot di configurazione*. Se
 disattivi «Apri l'hotspot se non c'è connettività» il dispositivo resterà accessibile solo via cavo:
 usalo soltanto su installazioni fisse.
 
-## Dominio locale `sheltr.local`
+## Dominio locale `cerebro.local`
 
-Il nome è ricavato dal campo **Hostname** (default `sheltr`). Cambiandolo in `casa` il dispositivo
+Il nome è ricavato dal campo **Hostname** (default `cerebro`). Cambiandolo in `casa` il dispositivo
 risponderà su `http://casa.local`.
 
 - macOS, iOS e Linux con Avahi risolvono il nome senza configurazione.
@@ -49,13 +53,13 @@ dns-sd -B _http._tcp                # macOS
 avahi-browse -rt _http._tcp         # Linux
 
 # stato rete completo
-curl http://sheltr.local/api/system | jq .network
+curl http://cerebro.local/api/system | jq .network
 
 # elenco reti WiFi viste dal dispositivo
-curl http://sheltr.local/api/wifi/scan | jq .
+curl http://cerebro.local/api/wifi/scan | jq .
 
 # connessione a una rete WiFi
-curl -X POST http://sheltr.local/api/wifi/connect \
+curl -X POST http://cerebro.local/api/wifi/connect \
   -H 'Content-Type: application/json' \
   -d '{"ssid":"CasaMia","password":"segretissima"}'
 ```
@@ -96,10 +100,10 @@ impostare data e ora **manualmente**, utile in un impianto senza internet: il va
 sistema sia nel DS3231. Il pannello mostra stato del chip, ora conservata e temperatura interna.
 
 ```bash
-TOKEN=$(curl -s -X POST http://sheltr.local/api/system/unlock \
+TOKEN=$(curl -s -X POST http://cerebro.local/api/system/unlock \
   -H 'Content-Type: application/json' -d '{"password":"Algo1962"}' | jq -r .token)
 
 # imposta manualmente data e ora
-curl -X POST http://sheltr.local/api/system/rtc -H "X-Sheltr-System: $TOKEN" \
+curl -X POST http://cerebro.local/api/system/rtc -H "X-Sheltr-System: $TOKEN" \
   -H 'Content-Type: application/json' -d '{"action":"set","time":"2026-07-26T21:35:00"}'
 ```

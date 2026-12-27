@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
-// Collegamento con il gateway TCP di Sheltr Cloud. Due strade, stesso protocollo:
+// Collegamento con il gateway TCP del portale Smart Domo Cerebro. Due strade, stesso protocollo:
 //  - rete propria (Ethernet/WiFi): connessione TCP diretta al portale (porta 7700);
 //  - modulo USR DR154: il gateway scrive sulla seriale (RS485) e il modulo porta
 //    quei byte, in TCP, allo stesso gateway.

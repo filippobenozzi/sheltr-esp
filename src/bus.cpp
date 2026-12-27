@@ -1,5 +1,7 @@
 #include "bus.h"
 
+#include "zigbee_link.h"
+
 SheltrBus Bus;
 
 void SheltrBus::begin(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t baud, uint32_t timeoutMs) {
@@ -23,8 +25,11 @@ void SheltrBus::reconfigure(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t b
   timeoutMs_ = timeoutMs;
 
   serial_->end();
+  serial_->setRxBufferSize(512);  // solo a seriale chiusa
   serial_->begin(baud_, SERIAL_8N1, rxPin_, txPin_);
-  serial_->setRxBufferSize(512);
+#if SHELTR_BUS_ECHO
+  if (rxPin_ >= 0) gpio_pullup_en(static_cast<gpio_num_t>(rxPin_));  // riposo stabile
+#endif
   if (dePin_ >= 0) {
     pinMode(dePin_, OUTPUT);
     digitalWrite(dePin_, LOW);  // riposo: ricezione
@@ -35,7 +40,47 @@ void SheltrBus::reconfigure(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t b
         timeoutMs_);
 }
 
+// Scrive un frame e lascia il ricevitore pulito.
+void SheltrBus::write(const uint8_t *raw) {
+  if (dePin_ >= 0) {
+    digitalWrite(dePin_, HIGH);  // abilita il driver RS485 in trasmissione
+    delayMicroseconds(50);
+  }
+  serial_->write(raw, protocol::FRAME_LEN);
+  serial_->flush();
+  if (dePin_ >= 0) {
+    delayMicroseconds(50);
+    digitalWrite(dePin_, LOW);
+  }
+#if SHELTR_BUS_ECHO
+  // Il transceiver rimanda indietro quello che trasmettiamo. Le schede confermano un
+  // comando ripetendolo: senza scartarla, l'eco sembrerebbe una conferma anche a bus
+  // scollegato. Si tolgono solo i nostri byte, mai l'inizio di una risposta.
+  const uint32_t startedAt = millis();
+  for (size_t i = 0; i < protocol::FRAME_LEN && millis() - startedAt < 5;) {
+    if (serial_->available() == 0) {
+      delayMicroseconds(200);
+      continue;
+    }
+    if (serial_->peek() != raw[i]) break;
+    serial_->read();
+    i++;
+  }
+#endif
+}
+
 SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Validator validator) {
+  // Gli indirizzi dei dispositivi Zigbee non sono sul bus.
+  if (zigbee::handles(raw[1])) {
+    Result result = zigbee::transact(raw, waitResponse);
+    if (result.ok && result.hasFrame && validator != nullptr && !validator(result.frame)) {
+      result.ok = false;
+      result.error = String(F("Risposta protocollo inattesa: ")) + result.responseHex;
+    }
+    if (!result.ok) lastError_ = result.error;
+    return result;
+  }
+
   Result result;
   result.requestHex = protocol::toHex(raw);
 
@@ -51,16 +96,7 @@ SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Val
   // Scarta eventuali byte rimasti da transazioni precedenti.
   while (serial_->available()) serial_->read();
 
-  if (dePin_ >= 0) {
-    digitalWrite(dePin_, HIGH);  // abilita il driver RS485 in trasmissione
-    delayMicroseconds(50);
-  }
-  serial_->write(raw, protocol::FRAME_LEN);
-  serial_->flush();
-  if (dePin_ >= 0) {
-    delayMicroseconds(50);
-    digitalWrite(dePin_, LOW);
-  }
+  write(raw);
   sent_++;
 
   if (!waitResponse) {
@@ -193,13 +229,20 @@ void SheltrBus::listen() {
 
   uint16_t triggers[4];
   size_t triggerCount = 0;
+  protocol::Frame foreign;
+  bool hasForeign = false;
 
   // 1) Frame protocollo 0xAA "Attivazione liste Scenari": G1 = numero lista.
   uint8_t candidate[protocol::FRAME_LEN];
   while (triggerCount < 4 && protocol::extractBinary(listenBuffer_, listenUsed_, candidate)) {
     protocol::Frame frame;
-    if (protocol::parse(candidate, frame) && frame.command == 0xAA && frame.g[0] > 0) {
-      triggers[triggerCount++] = frame.g[0];
+    if (protocol::parse(candidate, frame)) {
+      if (frame.command != 0xAA) {
+        foreign = frame;
+        hasForeign = true;
+      } else if (frame.g[0] > 0) {
+        triggers[triggerCount++] = frame.g[0];
+      }
     }
     listenUsed_ = 0;  // il frame è stato consumato
   }
@@ -240,11 +283,26 @@ void SheltrBus::listen() {
   if (mutex_ != nullptr) xSemaphoreGive(mutex_);
 
   for (size_t i = 0; i < triggerCount; i++) {
-    triggers_++;
-    lastTrigger_ = triggers[i];
     log_i("Comando scenario dal bus: AA%02u", triggers[i]);
-    trigger_(triggers[i]);
+    fireTrigger(triggers[i]);
   }
+  if (hasForeign && frameHandler_ != nullptr) frameHandler_(foreign);
+}
+
+void SheltrBus::fireTrigger(uint16_t scenario) {
+  if (scenario == 0 || trigger_ == nullptr) return;
+  triggers_++;
+  lastTrigger_ = scenario;
+  trigger_(scenario);
+}
+
+void SheltrBus::reply(const uint8_t *raw) {
+  if (serial_ == nullptr) return;
+  if (mutex_ != nullptr) xSemaphoreTake(mutex_, portMAX_DELAY);
+  // Una scheda vera risponde dopo una pausa: chi ha chiesto deve poter girare il bus.
+  while (millis() - listenLastByteAt_ < 10) delay(1);
+  write(raw);
+  if (mutex_ != nullptr) xSemaphoreGive(mutex_);
 }
 
 SheltrBus::Result SheltrBus::poll(uint8_t address) {

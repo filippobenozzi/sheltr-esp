@@ -1,0 +1,17 @@
+{
+  "name": "Cerebro Remote - coordinatore Zigbee",
+  "version": "__VERSION__",
+  "funding_url": "https://github.com/filippobenozzi/sheltr-esp",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-C6",
+      "parts": [
+        {
+          "path": "firmware/cerebro-remote-zigbee-merged.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

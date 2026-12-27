@@ -4,7 +4,7 @@
 
 // Decide quando il gateway deve mandare una notifica per conto proprio.
 //
-// La regola e' una sola: se il gateway e' collegato a Sheltr Cloud, le notifiche
+// La regola e' una sola: se il gateway e' collegato a Smart Domo Cerebro, le notifiche
 // le manda il portale (conosce gli indirizzi e le preferenze di ogni utente).
 // Se il portale non c'e' — non configurato, oppure irraggiungibile — ma c'e'
 // internet, le manda il gateway via email agli indirizzi impostati in Sistema.

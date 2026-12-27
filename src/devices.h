@@ -9,7 +9,7 @@
 #include "protocol.h"
 #include "settings.h"
 
-// Modello entità + motore comandi: la stessa logica del gateway Sheltr
+// Modello entità + motore comandi: la stessa logica del gateway Cerebro
 // (comando sul bus, verifica con polling 0x40, stato aggiornato in memoria).
 namespace devices {
 
@@ -73,6 +73,12 @@ void loop();
 
 // Polling
 bool pollAddress(uint8_t address, String &error);
+// Stato arrivato senza averlo chiesto (frame 0x40 di un dispositivo Zigbee).
+bool applyPollFrame(const protocol::Frame &frame);
+void setBoardOnline(uint8_t address, bool online, const String &error);
+void setThermostatSeason(uint8_t address, bool summer);
+// Setpoint di un termostato spento: il polling dice 0, ma e' quello a cui si riaccendera'.
+void setIdleSetpoint(uint8_t address, float setpoint);
 void pollAll();
 uint32_t lastPollAt();
 
@@ -83,7 +89,7 @@ CommandResult commandShutter(const String &entityId, const String &action);
 CommandResult commandThermostat(const String &entityId, bool hasSetpoint, float setpoint,
                                 const String &mode, int8_t power);
 
-// Inoltra un frame grezzo sul bus (bridge Sheltr Cloud / API avanzata).
+// Inoltra un frame grezzo sul bus (bridge Smart Domo Cerebro / API avanzata).
 CommandResult sendRawFrame(const uint8_t *frame);
 
 // Enumerazione entità
@@ -103,7 +109,7 @@ bool anyBoardOnline();
 // Revisione dello stato: incrementata a ogni cambiamento (usata da MQTT).
 uint32_t stateRevision();
 
-// Documento di stato completo, nello stesso formato del portale Sheltr Cloud.
+// Documento di stato completo, nello stesso formato del portale Smart Domo Cerebro.
 void statusJson(JsonObject out, bool refresh, const std::vector<uint8_t> *refreshAddresses);
 
 String isoTimestamp();

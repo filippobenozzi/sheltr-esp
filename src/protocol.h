@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-// Protocollo Sheltr 1.6 - frame fisso di 14 byte:
+// Protocollo AlgoDomo 1.6 - frame fisso di 14 byte:
 //
 //   | 0x49 | ADDR | CMD | G1..G10 | 0x46 |
 //     start  addr   cmd   10 byte   end
@@ -59,6 +59,7 @@ struct Poll {
   float temperature = 0.0f;
   float powerKw = 0.0f;
   uint8_t setpoint = 0;
+  uint8_t spare = 0;  // G10: libero per le schede, decimi del setpoint per i dispositivi Zigbee
 };
 
 // Costruisce il frame nel buffer `out` (almeno FRAME_LEN byte).
@@ -73,12 +74,12 @@ bool extractBinary(const uint8_t *data, size_t len, uint8_t *out);
 // Cerca un frame valido dentro una stringa esadecimale ("49 01 51 ..." o compatta).
 bool extractHex(const char *text, size_t len, uint8_t *out);
 
-// Accetta sia payload binari sia esadecimali (come fa sheltr-cloud).
+// Accetta sia payload binari sia esadecimali (come fa il portale).
 bool extractAny(const uint8_t *data, size_t len, uint8_t *out);
 
 String toHex(const uint8_t *raw, bool compact = false);
 
-// Applica il formato payload usato da Sheltr Cloud
+// Applica il formato payload usato da Smart Domo Cerebro
 // (frame_hex_space, frame_hex_compact, frame_hex_space_crlf, frame_hex_compact_crlf).
 String formatPayload(const uint8_t *raw, const String &payloadFormat);
 

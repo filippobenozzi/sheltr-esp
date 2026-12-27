@@ -5,7 +5,7 @@
 
 // Invio di email dal gateway.
 //
-// Serve quando il portale non c'e': se il gateway e' collegato a Sheltr Cloud le
+// Serve quando il portale non c'e': se il gateway e' collegato al portale le
 // notifiche le manda il portale (ha gli indirizzi di tutti gli utenti), altrimenti
 // — purche' ci sia una connessione a internet — le manda direttamente il gateway
 // agli indirizzi configurati qui.

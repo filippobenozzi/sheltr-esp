@@ -3,201 +3,289 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#ffffff" />
-<title>Sheltr ESP</title>
+<meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)" />
+<title>Cerebro</title>
 <style>
+  /* Stesso aspetto del portale Smart Domo Cerebro: valori dei temi g10 (chiaro) e g100
+     (scuro) di Carbon, linee da 1px. Solo CSS: niente librerie, font o altre richieste al
+     gateway. IBM Plex si usa se il dispositivo ce l'ha, altrimenti il carattere di sistema. */
   :root {
-    --background: #ffffff;
-    --foreground: #111111;
-    --muted: #f4f4f4;
-    --muted-foreground: #5c5c5c;
-    --border: #c9c9c9;
-    --card: #ffffff;
-    --primary: #171717;
-    --primary-foreground: #fafafa;
-    --emerald: #059669;
-    --emerald-soft: #10b981;
-    --rose: #e11d48;
-    --rose-soft: #fb7185;
-    --sky: #0284c7;
-    --amber: #d97706;
-    --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: light dark;
+    --background: #f4f4f4;
+    --layer: #ffffff;
+    --field: #f4f4f4;
+    --accent: #e0e0e0;
+    --hover: rgba(141, 141, 141, 0.12);
+    --border: #e0e0e0;
+    --border-bar: #c6c6c6;
+    --border-strong: #8d8d8d;
+    --text: #161616;
+    --text-muted: #525252;
+    --inverse: #393939;
+    --inverse-text: #ffffff;
+    --link: #0f62fe;
+    --focus: #0f62fe;
+    --danger: #da1e28;
+    --ok-bg: #defbe6;
+    --error-bg: #fff1f1;
+    --warn-bg: #fcf4d6;
+    /* Uguali nei due temi. */
+    --button: #0f62fe;
+    --button-hover: #0050e6;
+    --on: #198038;
+    --off: #da1e28;
+    --pending: #f1c21b;
+    --ok: #24a148;
+    --relay: #4589ff;
+    --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #161616;
+      --layer: #262626;
+      --field: #393939;
+      --accent: #393939;
+      --hover: rgba(141, 141, 141, 0.16);
+      --border: #525252;
+      --border-bar: #393939;
+      --border-strong: #6f6f6f;
+      --text: #f4f4f4;
+      --text-muted: #c6c6c6;
+      --inverse: #f4f4f4;
+      --inverse-text: #161616;
+      --link: #78a9ff;
+      --focus: #ffffff;
+      --danger: #ff8389;
+      --ok-bg: #262626;
+      --error-bg: #262626;
+      --warn-bg: #262626;
+    }
   }
 
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
   body {
     margin: 0;
-    background: var(--muted);
-    color: var(--foreground);
+    background: var(--background);
+    color: var(--text);
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: 0.875rem;
+    line-height: 1.3;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
   }
-  h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+  h1, h2, h3 { margin: 0; font-weight: 600; }
+  strong { font-weight: 600; }
+  button, input, select, textarea { letter-spacing: 0.16px; }
+  a { color: var(--link); }
 
-  .shell { max-width: 80rem; margin: 0 auto; padding: 0 1rem 4rem; }
-  header.topbar { position: sticky; top: 0; z-index: 20; background: var(--background); border-bottom: 2px solid var(--border); }
-  .topbar-inner { max-width: 80rem; margin: 0 auto; padding: 0.75rem 1rem; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
-  .brand { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
-  .brand h1 { font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shell { max-width: 80rem; margin: 0 auto; padding: 0 1rem 5rem; }
+
+  /* ---------- barra in alto: 3rem, voce aperta con la riga blu ---------- */
+  header.topbar { position: sticky; top: 0; z-index: 20; background: var(--background); border-bottom: 1px solid var(--border-bar); }
+  .topbar-inner { max-width: 80rem; min-height: 3rem; margin: 0 auto; padding: 0 0.5rem 0 1rem; display: flex; align-items: center; column-gap: 0.75rem; flex-wrap: wrap; }
+  .brand { min-width: 0; }
+  .brand h1 { font-size: 0.875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .spacer { flex: 1 1 auto; }
 
-  .chip { display: inline-flex; align-items: center; gap: 0.4rem; border: 2px solid var(--border); padding: 0.25rem 0.5rem; font-size: 0.72rem; font-family: var(--font-mono); text-transform: uppercase; background: var(--background); }
-  .dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: #a3a3a3; }
-  .dot.on { background: var(--emerald); }
-  .dot.warn { background: var(--amber); }
-  .dot.off { background: var(--rose); }
+  .chip { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.5rem; padding: 0 0.5rem; border-radius: 1rem; background: var(--accent); font-size: 0.75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; flex-shrink: 0; background: var(--border-strong); }
+  .dot.on { background: var(--ok); }
+  .dot.warn { background: var(--pending); }
+  .dot.off { background: var(--off); }
 
-  button, .btn { font: inherit; font-weight: 600; cursor: pointer; border: 2px solid var(--border); background: var(--background); color: var(--foreground); padding: 0.4rem 0.7rem; border-radius: 0; line-height: 1.2; }
-  button:hover { background: var(--muted); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  button.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
-  button.primary:hover { background: #000; }
-  button.ghost { border-color: transparent; background: transparent; padding: 0.25rem; }
-  button.ghost:hover { background: var(--muted); }
-  button.small { font-size: 0.78rem; padding: 0.25rem 0.5rem; }
-  button.danger { border-color: var(--rose); color: var(--rose); }
-  button.danger:hover { background: #fff1f2; }
-  button.star { font-size: 0.95rem; line-height: 1; color: #b8b8b8; }
-  button.star.active { color: #f59e0b; }
+  .tabs { display: flex; align-self: stretch; }
+  .tabs button { min-height: 3rem; padding: 2px 1rem 0; border: 0; border-bottom: 2px solid transparent; color: var(--text-muted); }
+  .tabs button.active { border-bottom-color: var(--link); color: var(--text); font-weight: 600; }
 
-  .tabs { display: flex; border: 2px solid var(--border); background: var(--background); }
-  .tabs button { border: none; border-right: 2px solid var(--border); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; }
-  .tabs button:last-child { border-right: none; }
-  .tabs button.active { background: var(--primary); color: var(--primary-foreground); }
+  @media (max-width: 41.98rem) {
+    .tabs { order: 1; flex: 1 0 100%; margin: 0 -0.5rem 0 -1rem; border-top: 1px solid var(--border-bar); }
+    .tabs button { flex: 1 1 auto; min-height: 2.5rem; padding-left: 0.25rem; padding-right: 0.25rem; }
+  }
 
-  section.panel { background: var(--background); border: 2px solid var(--border); padding: 1rem; margin-top: 1.25rem; }
-  section.panel > h2 { font-size: 0.95rem; border-bottom: 2px solid var(--border); padding-bottom: 0.6rem; margin-bottom: 0.9rem; }
-  .section-title { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.18em; color: var(--muted-foreground); margin: 1.5rem 0 0.7rem; }
+  /* ---------- pulsanti: contorno blu; pieni solo quello principale e gli stati ---------- */
+  button { font: inherit; cursor: pointer; min-height: 2.5rem; padding: 0 1rem; border: 1px solid var(--link); border-radius: 0; background: transparent; color: var(--link); line-height: 1.2; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  button.small { min-height: 2rem; padding: 0 0.75rem; }
+  button.primary { background: var(--button); border-color: var(--button); color: #fff; }
+  button.danger { border-color: var(--danger); color: var(--danger); }
+  button.ghost { min-height: 2rem; padding: 0.4375rem; border-color: transparent; color: var(--text-muted); }
+  button.icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; }
+  #btn-refresh { min-height: 3rem; min-width: 3rem; color: var(--text); }
+  #btn-refresh .icon { width: 1.25rem; height: 1.25rem; }
 
-  .grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @media (min-width: 1280px) { .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+  /* Comandi delle tile e scelte: contorno grigio, pieni quando sono lo stato attuale. */
+  .btn-on, .btn-off, .btn-sel, .days button { border-color: var(--border-strong); color: var(--text); font-weight: 600; letter-spacing: 0.04em; }
+  .tile button.small { padding: 0 0.25rem; }
+  @media (max-width: 41.98rem) { .tile .row3 { gap: 0.25rem; } .tile .row3 button { padding: 0; letter-spacing: 0; } }
+  .btn-on { border-color: var(--on); color: var(--on); }
+  .btn-off { border-color: var(--off); color: var(--off); }
+  .btn-on.active { background: var(--on); color: #fff; }
+  .btn-off.active { background: var(--off); color: #fff; }
+  .btn-sel.active, .days button.active { background: var(--inverse); border-color: var(--inverse); color: var(--inverse-text); }
+  .tile button.step { flex: 1; min-height: 2.5rem; font-size: 1.25rem; }
 
-  .tile { background: var(--card); border: 2px solid var(--border); padding: 0.7rem; display: flex; flex-direction: column; gap: 0.6rem; }
-  .tile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.25rem; }
-  .tile-title { font-size: 0.85rem; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile-sub { font-size: 0.7rem; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile-actions { display: flex; align-items: center; gap: 0.1rem; flex-shrink: 0; }
+  /* Solo col mouse: sul touch l'effetto resterebbe acceso dopo il tocco. */
+  @media (hover: hover) {
+    button:hover:not(:disabled) { background: var(--button-hover); border-color: var(--button-hover); color: #fff; }
+    button.danger:hover:not(:disabled) { background: var(--off); border-color: var(--off); color: #fff; }
+    button.ghost:hover:not(:disabled), .tabs button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+    button.ghost:hover:not(:disabled) { border-color: transparent; }
+    .tabs button:hover:not(:disabled) { border-color: transparent; }
+    .tabs button.active:hover:not(:disabled) { border-bottom-color: var(--link); }
+    .btn-on:hover:not(:disabled):not(.active), .btn-off:hover:not(:disabled):not(.active),
+    .btn-sel:hover:not(:disabled):not(.active), .days button:hover:not(:disabled):not(.active) { background: var(--hover); border-color: var(--border-strong); color: var(--text); }
+    .btn-on.active:hover:not(:disabled) { background: var(--on); border-color: var(--on); }
+    .btn-off.active:hover:not(:disabled) { background: var(--off); border-color: var(--off); }
+    .btn-sel.active:hover:not(:disabled), .days button.active:hover:not(:disabled) { background: var(--inverse); border-color: var(--inverse); color: var(--inverse-text); }
+  }
+
+  /* ---------- riquadri ---------- */
+  section.panel { background: var(--layer); border: 1px solid var(--border); padding: 1rem; margin-top: 1rem; }
+  section.panel > h2 { font-size: 1.25rem; font-weight: 400; margin-bottom: 1rem; }
+  section.panel > h2 + .muted { margin-top: -0.625rem; }
+  .section-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.16em; color: var(--text-muted); margin: 1.75rem 0 0.75rem; }
+
+  .grid, .rooms { display: grid; gap: 0.75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid { grid-auto-flow: dense; }
+  /* Sul telefono i termostati prendono tutta la riga: nome, tre icone e pallini non ci stanno in mezza. */
+  @media (max-width: 41.98rem) { .grid > .tile-wide { grid-column: 1 / -1; } }
+  @media (min-width: 42rem) {
+    .grid { grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr)); }
+    .rooms { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+  }
+
+  .tile { background: var(--layer); border: 1px solid var(--border); padding: 0.75rem; display: flex; flex-direction: column; gap: 0.625rem; min-width: 0; }
+  /* Titolo e icone sulla stessa riga, centrati fra loro; la stanza va sotto. */
+  .tile-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 0.25rem; }
+  .tile-head .tile-sub { grid-column: 1 / -1; }
+  /* Si accorcia solo il nome: i pallini hanno un alone che non va tagliato. */
+  .tile-title { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-weight: 600; line-height: 1.25; }
+  .tile-name { min-width: 0; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tile-sub { font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* I pulsanti sono da 2rem: il margine porta il disegno dell'ultima icona al bordo della tile. */
+  .tile-actions { display: flex; margin: -0.25rem -0.5rem -0.25rem 0; }
   .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
   .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
   .row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 
-  .btn-on { border-color: var(--emerald-soft); color: #047857; }
-  .btn-on.active { background: var(--emerald); border-color: var(--emerald); color: #fff; }
-  .btn-off { border-color: var(--rose-soft); color: #be123c; }
-  .btn-off.active { background: var(--rose); border-color: var(--rose); color: #fff; }
-  .btn-sel.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+  input[type="range"] { flex: 1; min-width: 0; accent-color: var(--text); height: 1.5rem; }
+  .level { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 1rem; text-align: right; }
+  .temp { font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+  .temp small { font-size: 0.9375rem; color: var(--text-muted); }
+  .controls { display: flex; gap: 0.5rem; }
+  .setpoint { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 4.5rem; line-height: 1.15; }
+  .setpoint span { font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted); }
+  .setpoint strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+  .setpoint .is-pending { color: var(--link); }
+  .setpoint .is-off { color: var(--border-strong); }
 
-  input[type="range"] { flex: 1; accent-color: var(--primary); height: 1.5rem; }
-  .level { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 1.25rem; text-align: right; }
-  .temp { font-size: 1.85rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
-  .temp small { font-size: 0.95rem; color: var(--muted-foreground); font-weight: 600; }
-  .setpoint { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 4rem; line-height: 1.1; }
-  .setpoint span:first-child { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted-foreground); }
-  .setpoint span:last-child { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  /* Pallino "relè attivo" del termostato: stessi valori del portale Sheltr Cloud
-     (size-2.5, bg-blue-500, alone 3px rgba(59,130,246,0.25), animate-pulse). */
-  .dot-thermo { width: 0.625rem; height: 0.625rem; border-radius: 999px; background: #d4d4d4; flex-shrink: 0; }
-  .dot-thermo.active { background: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25); }
+  /* Pallino del relè (termostato) o del contatto (ingresso), subito dopo il nome. */
+  .dot-thermo, .dot-bus { width: 0.5rem; height: 0.5rem; border-radius: 999px; flex-shrink: 0; }
+  .dot-thermo { background: var(--border-strong); }
+  .dot-thermo.active { background: var(--relay); box-shadow: 0 0 0 2px rgba(69, 137, 255, 0.25); }
+  /* Esito del comando: giallo pulsante mentre aspetta risposta, verde quando la scheda
+     conferma, rosso quando non risponde (lo stato mostrato resta quello letto). */
+  .dot-bus { background: var(--ok); box-shadow: 0 0 0 2px rgba(36, 161, 72, 0.3); animation: pulse 1.2s ease-in-out infinite; }
+  .dot-bus.sending { background: var(--pending); box-shadow: 0 0 0 2px rgba(241, 194, 27, 0.3); }
+  .dot-bus.ok { animation: none; }
+  .dot-bus.failed { background: var(--off); box-shadow: 0 0 0 2px rgba(218, 30, 40, 0.3); animation: none; }
+  .pulse { animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.45; } }
 
-  /* Esito del comando sul canale: giallo pulsante mentre il segnale è partito e
-     aspetta risposta, verde quando la scheda conferma, rosso quando non risponde
-     (in quel caso lo stato mostrato resta quello letto, non quello comandato). */
-  .dot-bus {
-    width: 0.75rem; height: 0.75rem; border-radius: 999px; flex-shrink: 0;
-    background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.3);
-    animation: pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  }
-  .dot-bus.sending { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3); }
-  .dot-bus.ok { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3); animation: none; }
-  .dot-bus.failed { background: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.3); animation: none; }
-  .pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
-  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-
-  /* Icone in stile lucide: tratto 2, estremità arrotondate, 1rem come size-4. */
   .icon { width: 1rem; height: 1rem; display: block; }
-  button.icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; }
-  .icon-muted { color: var(--muted-foreground); }
-  .icon-sky { color: var(--sky); }
-  .icon-star { color: #b8b8b8; }
-  .icon-star.active { color: #eab308; fill: #facc15; }
+  .icon-muted { color: var(--text-muted); }
+  .icon-active { color: var(--link); }
+  .icon-power { color: var(--border-strong); }
+  .icon-power.active { color: var(--ok); stroke-width: 2.5; }
+  .icon-star.active { color: var(--pending); fill: currentColor; }
   .spin { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .pulse, .dot-bus { animation: none; } }
 
-  .swatches { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .swatch { width: 1.75rem; height: 1.75rem; border-radius: 999px; border: 2px solid var(--border); padding: 0; cursor: pointer; }
-  .swatch.selected { outline: 2px solid var(--foreground); outline-offset: 2px; }
-  .room-color-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; border: 2px solid var(--border); padding: 0.6rem; margin-bottom: 0.6rem; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  button.swatch { width: 1.75rem; height: 1.75rem; min-height: 0; border-radius: 999px; border: 1px solid var(--border-strong); padding: 0; }
+  button.swatch.selected { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .room-color-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; border-top: 1px solid var(--border); padding: 0.75rem 0; }
   .room-color-row p { margin: 0; font-weight: 600; min-width: 7rem; }
 
-  .bar { height: 0.6rem; background: var(--muted); border: 2px solid var(--border); overflow: hidden; }
-  .bar span { display: block; height: 100%; background: var(--primary); }
-  .spark { display: flex; align-items: flex-end; gap: 1px; height: 2.5rem; border: 2px solid var(--border); padding: 2px; background: var(--background); }
-  .spark i { flex: 1; background: var(--sky); min-height: 1px; }
+  .bar { height: 0.5rem; background: var(--accent); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--link); }
+  .spark { display: flex; align-items: flex-end; gap: 1px; height: 2.5rem; border-bottom: 1px solid var(--border-strong); }
+  .spark i { flex: 1; background: var(--relay); min-height: 1px; }
 
-  .rooms { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
-  .room-card { border: 2px solid var(--border); padding: 1rem; text-align: left; display: flex; flex-direction: column; gap: 0.35rem; min-height: 6rem; }
-  .room-card strong { font-size: 1rem; }
-  .room-card small { font-size: 0.75rem; color: #3f3f3f; }
+  /* Lo sfondo è il colore della stanza, sempre chiaro: il testo resta scuro nei due temi. */
+  button.room-card { min-height: 6.5rem; padding: 1rem; border: 1px solid rgba(0, 0, 0, 0.06); text-align: left; display: flex; flex-direction: column; gap: 0.375rem; color: #161616; }
+  .room-card strong { font-size: 1rem; font-weight: 600; }
+  .room-card small { font-size: 0.75rem; color: #393939; }
+  @media (hover: hover) { button.room-card:hover:not(:disabled) { border-color: var(--border-strong); color: #161616; } }
 
-  label { display: block; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted-foreground); margin-bottom: 0.25rem; }
-  input[type="text"], input[type="password"], input[type="number"], input[type="time"], select, textarea {
-    width: 100%; font: inherit; padding: 0.4rem 0.5rem; border: 2px solid var(--border);
-    background: var(--background); color: var(--foreground); border-radius: 0;
+  /* ---------- moduli ---------- */
+  label { display: block; font-size: 0.75rem; letter-spacing: 0.32px; color: var(--text-muted); margin-bottom: 0.375rem; }
+  input:where(:not([type="checkbox"], [type="range"], [type="file"])), select, textarea {
+    width: 100%; min-height: 2.5rem; font: inherit; padding: 0 0.75rem; border: 0; border-bottom: 1px solid var(--border-strong);
+    background-color: var(--field); color: var(--text); border-radius: 0;
   }
-  input:disabled { background: var(--muted); color: var(--muted-foreground); }
-  input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
+  textarea { padding: 0.625rem 0.75rem; }
+  input:disabled { color: var(--text-muted); border-bottom-color: transparent; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
   .field { margin-bottom: 0.75rem; }
   .fields { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
-  .switch { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }
-  .switch input { width: 1.1rem; height: 1.1rem; accent-color: var(--primary); }
-  .switch label { margin: 0; text-transform: none; letter-spacing: 0; font-size: 0.85rem; color: var(--foreground); }
+  .switch { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+  .switch input, td input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--text); }
+  .switch label { margin: 0; letter-spacing: 0; font-size: 0.875rem; color: var(--text); }
 
-  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-  th, td { border: 1px solid var(--border); padding: 0.35rem 0.4rem; text-align: left; vertical-align: middle; }
-  th { background: var(--muted); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; }
-  td input, td select { padding: 0.25rem 0.35rem; border-width: 1px; }
+  table { width: 100%; border-collapse: collapse; }
+  /* Sul telefono scorre la tabella, non la pagina. */
+  @media (max-width: 41.98rem) { table { display: block; overflow-x: auto; } td input[type="text"] { min-width: 8rem; } }
+  th, td { border-bottom: 1px solid var(--border); padding: 0.375rem 0.5rem; text-align: left; vertical-align: middle; }
+  th { background: var(--accent); border: 0; font-weight: 600; }
+  td input:where(:not([type="checkbox"], [type="range"], [type="file"])), td select { min-height: 2rem; padding: 0 0.5rem; }
 
-  .board { border: 2px solid var(--border); padding: 0.85rem; margin-bottom: 1rem; }
+  .board { border: 1px solid var(--border); padding: 0.75rem; margin-bottom: 0.75rem; }
   .board-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
-  .muted { color: var(--muted-foreground); font-size: 0.8rem; }
-  .mono { font-family: var(--font-mono); font-size: 0.78rem; }
-  .kv { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: 0.3rem 0.75rem; font-size: 0.85rem; }
-  .kv dt { color: var(--muted-foreground); }
-  .kv dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .muted { color: var(--text-muted); font-size: 0.8125rem; }
+  .mono { font-family: var(--font-mono); font-size: 0.8125rem; }
+  .kv { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: 0.375rem 0.75rem; }
+  .kv dt { color: var(--text-muted); }
+  .kv dd { margin: 0; font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
+  hr { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
 
-  .toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); background: var(--primary); color: var(--primary-foreground); border: 2px solid var(--primary); padding: 0.55rem 0.9rem; font-size: 0.85rem; max-width: min(92vw, 30rem); z-index: 60; display: none; }
-  .toast.error { background: var(--rose); border-color: var(--rose); }
+  .toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 28rem); padding: 0.875rem 1rem; background: var(--ok-bg); color: var(--text); border-left: 3px solid var(--ok); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); z-index: 60; display: none; }
+  .toast.error { background: var(--error-bg); border-color: var(--off); }
   .toast.show { display: block; }
 
-  dialog { border: 2px solid var(--border); padding: 0; background: var(--background); color: var(--foreground); width: min(94vw, 38rem); max-height: 88vh; }
-  dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+  dialog { border: 1px solid var(--border); padding: 0; background: var(--layer); color: var(--text); width: min(94vw, 38rem); max-height: 88vh; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .dialog-body { padding: 1rem; overflow-y: auto; max-height: calc(88vh - 4rem); }
-  .dialog-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border); padding: 0.75rem 1rem; }
+  .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border-bottom: 1px solid var(--border); padding: 0.5rem 1rem; }
+  .dialog-head strong { font-size: 1.25rem; font-weight: 400; }
   .days { display: flex; gap: 0.25rem; flex-wrap: wrap; }
-  .days button { font-size: 0.68rem; padding: 0.2rem 0.35rem; }
-  .days button.active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
-  .entry { border: 2px solid var(--border); padding: 0.6rem; margin-bottom: 0.6rem; }
+  .days button { min-height: 2rem; padding: 0 0.5rem; font-size: 0.75rem; }
+  .entry { border: 1px solid var(--border); padding: 0.75rem; margin-bottom: 0.5rem; }
 
   .center-card { max-width: 26rem; margin: 3rem auto; }
   .hidden { display: none !important; }
-  .banner { border: 2px solid var(--amber); background: #fffbeb; padding: 0.6rem 0.75rem; font-size: 0.85rem; margin-top: 1rem; }
-  .empty { border: 2px dashed var(--border); padding: 1.5rem; text-align: center; color: var(--muted-foreground); margin-top: 1rem; }
-  .crumb { display: flex; align-items: center; gap: 0.6rem; margin-top: 1rem; }
-  .crumb h2 { font-size: 1.1rem; }
-  .cloud-card { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; border: 2px solid var(--border); padding: 0.75rem; margin-top: 0.75rem; }
-  .cloud-code { font-size: 1.5rem; font-weight: 700; letter-spacing: 0.06em; margin-top: 0.15rem; }
+  .banner { border-left: 3px solid var(--pending); background: var(--warn-bg); padding: 0.875rem 1rem; margin-top: 1rem; }
+  .empty { border: 1px dashed var(--border-strong); padding: 2rem 1rem; text-align: center; color: var(--text-muted); margin-top: 1rem; }
+  .crumb { display: flex; align-items: center; gap: 0.25rem; margin: 0.75rem 0 0 -0.75rem; }
+  .crumb h2 { font-size: 1.75rem; font-weight: 400; line-height: 2.25rem; }
+  .crumb button { min-height: 2.5rem; padding: 0.6875rem; color: var(--text); }
+  .cloud-card { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; border: 1px solid var(--border); padding: 0.75rem; margin-top: 0.75rem; }
+  .zb-pair { border: 1px solid var(--link); padding: 0.75rem; margin: 0.75rem 0; }
+  .zb-time { font-family: var(--font-mono); font-size: 1.5rem; }
+  .zb-meta { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-bottom: 0.625rem; }
+  .cloud-code { font-size: 1.5rem; letter-spacing: 0.04em; margin-top: 0.125rem; }
 </style>
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
-      <h1 id="device-name">Sheltr ESP</h1>
+      <h1 id="device-name">Cerebro</h1>
     </div>
     <span class="chip" id="net-chip"><span class="dot" id="net-dot"></span><span id="net-text">…</span></span>
     <span class="spacer"></span>
@@ -206,7 +294,7 @@
       <button data-view="config">Configurazione</button>
       <button data-view="system">Sistema</button>
     </div>
-    <button id="btn-refresh" class="icon-btn" title="Aggiorna stato dal bus"><span id="refresh-icon"></span>Aggiorna</button>
+    <button id="btn-refresh" class="ghost icon-btn" title="Aggiorna stato dal bus" aria-label="Aggiorna stato dal bus"><span id="refresh-icon"></span></button>
     <button id="btn-logout" class="hidden small">Esci</button>
   </div>
 </header>
@@ -230,6 +318,26 @@
 
   <!-- ------------------------------------------------------ configurazione -->
   <div id="view-config" class="hidden">
+    <!-- Solo dall'hotspot: è la prima cosa da fare, prima di ogni altra impostazione. -->
+    <section class="panel hidden" id="panel-setup-wifi">
+      <h2>Collega il dispositivo al WiFi</h2>
+      <p class="muted">Sei collegato all'hotspot di configurazione. Scegli la rete di casa: il dispositivo ci si collega e l'hotspot si spegne da solo.</p>
+      <div class="fields">
+        <div class="field"><label for="setup-ssid">Rete WiFi</label>
+          <div class="row">
+            <input id="setup-ssid" type="text" list="wifi-list" autocomplete="off" autocapitalize="none" style="flex:1" />
+            <button id="btn-setup-scan" class="small">Cerca</button>
+          </div>
+        </div>
+        <div class="field"><label for="setup-pass">Password WiFi</label><input id="setup-pass" type="password" autocomplete="new-password" /></div>
+      </div>
+      <div id="setup-networks" class="row" style="margin:0.5rem 0"></div>
+      <div class="row">
+        <button class="primary" id="btn-setup-connect">Collega</button>
+        <span class="muted" id="setup-hint"></span>
+      </div>
+    </section>
+
     <section class="panel">
       <h2>Dispositivo</h2>
       <div class="fields">
@@ -240,6 +348,30 @@
         </div>
       </div>
       <p class="muted">L'identificativo è generato al primo avvio, è univoco per questa scheda e non può essere modificato.</p>
+    </section>
+
+    <section class="panel hidden" id="panel-zigbee">
+      <h2>Dispositivi Zigbee</h2>
+      <p class="muted">Ogni dispositivo Zigbee diventa una scheda del protocollo, con il suo indirizzo: si comanda dal Controllo, dal bus, da Home Assistant e dal portale come tutte le altre.</p>
+      <div class="cloud-card">
+        <div>
+          <span class="chip"><span class="dot" id="zb-dot"></span><span id="zb-state">…</span></span>
+          <div class="muted" id="zb-hint" style="margin-top:0.35rem"></div>
+        </div>
+        <button class="primary" id="btn-zb-pair">+ Aggiungi dispositivo</button>
+      </div>
+      <div id="zb-pairing" class="zb-pair hidden">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <strong>In ascolto di nuovi dispositivi</strong>
+            <div class="muted" id="zb-joined"></div>
+          </div>
+          <span class="zb-time" id="zb-time">0:00</span>
+        </div>
+        <p class="muted" style="margin:0.4rem 0">Metti il dispositivo in abbinamento: di solito si tiene premuto il suo pulsante per 5–10 secondi, finché la spia lampeggia. Tienilo vicino alla centralina finché non compare qui sotto.</p>
+        <button class="small" id="btn-zb-stop">Interrompi</button>
+      </div>
+      <div id="zb-devices" style="margin-top:0.75rem"></div>
     </section>
 
     <section class="panel">
@@ -275,7 +407,7 @@
         <div class="field"><label for="cfg-mqtt-port">Porta</label><input id="cfg-mqtt-port" type="number" min="1" max="65535" /></div>
         <div class="field"><label for="cfg-mqtt-user">Utente</label><input id="cfg-mqtt-user" type="text" autocomplete="off" /></div>
         <div class="field"><label for="cfg-mqtt-pass">Password</label><input id="cfg-mqtt-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
-        <div class="field"><label for="cfg-mqtt-base">Base topic</label><input id="cfg-mqtt-base" type="text" placeholder="sheltr" /></div>
+        <div class="field"><label for="cfg-mqtt-base">Base topic</label><input id="cfg-mqtt-base" type="text" placeholder="cerebro" /></div>
         <div class="field"><label for="cfg-mqtt-prefix">Prefisso discovery</label><input id="cfg-mqtt-prefix" type="text" placeholder="homeassistant" /></div>
         <div class="field"><label for="cfg-mqtt-interval">Intervallo stati (s)</label><input id="cfg-mqtt-interval" type="number" min="5" max="3600" /></div>
       </div>
@@ -283,7 +415,7 @@
     </section>
 
     <section class="panel">
-      <h2>Sheltr Cloud</h2>
+      <h2>Smart Domo Cerebro</h2>
       <p class="muted">Collega il gateway al portale: comparirà fra i <strong>dispositivi in attesa</strong> e l'installatore lo aggiungerà a una casa. Nessun codice o credenziale da copiare.</p>
       <div class="cloud-card">
         <div>
@@ -294,7 +426,7 @@
       </div>
       <p class="muted" id="cloud-state-hint"></p>
       <div class="fields" style="margin-top:0.5rem">
-        <div class="field">
+        <div class="field" id="cloud-transport-field">
           <label for="cfg-cloud-transport">Come raggiunge il portale</label>
           <select id="cfg-cloud-transport">
             <option value="tcp">Rete propria (WiFi / Ethernet)</option>
@@ -304,7 +436,7 @@
         <div class="field" id="cloud-portal-field"><label for="cfg-cloud-host">Indirizzo del portale</label><input id="cfg-cloud-host" type="text" placeholder="cloud.miodominio.it" autocomplete="off" /></div>
       </div>
       <div id="cloud-usr-panel" class="hidden">
-        <p class="muted" style="margin-top:0.5rem">Il gateway non ha rete propria: scrive sulla seriale e il modulo USR DR154 lo porta al portale. Il modulo va preparato con la <em>configurazione unica</em> che il portale mostra in <em>Installazione</em> (variante <em>Con Sheltr ESP</em>). Nel portale comparirà con l'IMEI del modulo.</p>
+        <p class="muted" style="margin-top:0.5rem">Il gateway non ha rete propria: scrive sulla seriale e il modulo USR DR154 lo porta al portale. Il modulo va preparato con la <em>configurazione unica</em> che il portale mostra in <em>Installazione</em> (variante <em>Con Cerebro Lite</em>). Nel portale comparirà con l'IMEI del modulo.</p>
         <div class="fields" style="margin-top:0.5rem">
           <div class="field"><label for="cfg-usr-tx">TX verso il modulo (GPIO)</label><input id="cfg-usr-tx" type="number" min="-1" max="48" /></div>
           <div class="field"><label for="cfg-usr-rx">RX dal modulo (GPIO)</label><input id="cfg-usr-rx" type="number" min="-1" max="48" /></div>
@@ -364,7 +496,7 @@
       </section>
 
       <section class="panel">
-        <h2>Heartbeat Sheltr Cloud</h2>
+        <h2>Heartbeat Smart Domo Cerebro</h2>
         <p class="muted">Ogni quanto ripubblicare lo stato delle schede sul portale, così sa che il gateway è vivo. 0 = disattivato. Lo stato viene comunque inviato subito a ogni cambiamento.</p>
         <div class="fields" style="margin-top:0.75rem">
           <div class="field"><label for="cfg-cloud-heartbeat">Intervallo heartbeat (s)</label><input id="cfg-cloud-heartbeat" type="number" min="0" max="3600" /></div>
@@ -383,6 +515,13 @@
         </div>
         <dl class="kv" id="bus-kv" style="margin-top:0.75rem"></dl>
         <table id="boards-status" style="margin-top:0.75rem"></table>
+      </section>
+
+      <section class="panel hidden" id="panel-zigbee-system">
+        <h2>Rete Zigbee</h2>
+        <dl class="kv" id="zb-kv"></dl>
+        <p class="muted" style="margin-top:0.75rem">Rifare la rete scollega tutti i dispositivi e toglie le loro schede: andranno abbinati di nuovo uno per uno.</p>
+        <button class="danger" id="btn-zb-reset">Rifai la rete Zigbee</button>
       </section>
 
       <section class="panel">
@@ -413,16 +552,16 @@
 
       <section class="panel">
         <h2>Rete</h2>
-        <div class="switch"><input id="cfg-eth-enabled" type="checkbox" /><label for="cfg-eth-enabled">Ethernet W5500 attiva</label></div>
+        <div class="switch" id="row-eth-enabled"><input id="cfg-eth-enabled" type="checkbox" /><label for="cfg-eth-enabled">Ethernet W5500 attiva</label></div>
         <div class="switch"><input id="cfg-dhcp" type="checkbox" /><label for="cfg-dhcp">Indirizzo automatico (DHCP)</label></div>
         <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-hostname">Hostname (dominio locale)</label><input id="cfg-hostname" type="text" placeholder="sheltr" /></div>
+          <div class="field"><label for="cfg-hostname">Hostname (dominio locale)</label><input id="cfg-hostname" type="text" placeholder="cerebro" /></div>
           <div class="field"><label for="cfg-ip">IP statico</label><input id="cfg-ip" type="text" placeholder="192.168.1.50" /></div>
           <div class="field"><label for="cfg-gateway">Gateway</label><input id="cfg-gateway" type="text" /></div>
           <div class="field"><label for="cfg-subnet">Netmask</label><input id="cfg-subnet" type="text" placeholder="255.255.255.0" /></div>
           <div class="field"><label for="cfg-dns1">DNS primario</label><input id="cfg-dns1" type="text" /></div>
         </div>
-        <p class="muted">Dominio locale: <span class="mono" id="cfg-mdns">http://sheltr.local</span> — le modifiche di rete si applicano al riavvio.</p>
+        <p class="muted">Dominio locale: <span class="mono" id="cfg-mdns">http://cerebro.local</span> — le modifiche di rete si applicano al riavvio.</p>
 
         <h3 style="margin-top:1rem;font-size:0.85rem">WiFi</h3>
         <div class="fields">
@@ -439,7 +578,7 @@
 
         <h3 style="margin-top:1rem;font-size:0.85rem">Hotspot di configurazione</h3>
         <div class="fields">
-          <div class="field"><label for="cfg-ap-ssid">SSID hotspot</label><input id="cfg-ap-ssid" type="text" placeholder="Sheltr-XXXX" /></div>
+          <div class="field"><label for="cfg-ap-ssid">SSID hotspot</label><input id="cfg-ap-ssid" type="text" placeholder="Cerebro-XXXX" /></div>
           <div class="field"><label for="cfg-ap-pass">Password hotspot (min 8)</label><input id="cfg-ap-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
         </div>
         <div class="switch"><input id="cfg-ap-fallback" type="checkbox" /><label for="cfg-ap-fallback">Apri l'hotspot se non c'è connettività</label></div>
@@ -452,7 +591,7 @@
           <div class="field"><label for="cfg-ntp-tz">Fuso orario (POSIX TZ)</label><input id="cfg-ntp-tz" type="text" /></div>
         </div>
         <div class="switch"><input id="cfg-ntp-enabled" type="checkbox" /><label for="cfg-ntp-enabled">Sincronizza l'orologio via NTP (serve per i profili orari)</label></div>
-        <hr style="border:none;border-top:2px solid var(--border);margin:1rem 0" />
+        <hr />
         <div class="switch"><input id="cfg-auth-enabled" type="checkbox" /><label for="cfg-auth-enabled">Richiedi login per interfaccia e API</label></div>
         <div class="fields" style="margin-top:0.75rem">
           <div class="field"><label for="cfg-auth-user">Utente</label><input id="cfg-auth-user" type="text" autocomplete="off" /></div>
@@ -474,7 +613,7 @@
       <section class="panel">
         <h2>Aggiornamento firmware</h2>
 
-        <div id="update-box" style="border:2px solid var(--border);padding:0.75rem;margin-bottom:1rem">
+        <div id="update-box" style="border:1px solid var(--border);padding:0.75rem;margin-bottom:1rem">
           <div class="row" style="justify-content:space-between">
             <div>
               <strong id="update-headline">Versione installata</strong>
@@ -492,7 +631,7 @@
           </div>
         </div>
 
-        <p class="muted">Oppure carica a mano un file <span class="mono">sheltr-esp-firmware.bin</span>. Il dispositivo si riavvia al termine.</p>
+        <p class="muted">Oppure carica a mano un file <span class="mono" id="ota-asset">sheltr-esp-firmware.bin</span>. Il dispositivo si riavvia al termine.</p>
         <div class="row">
           <input id="ota-file" type="file" accept=".bin" />
           <button id="btn-ota">Aggiorna</button>
@@ -518,7 +657,7 @@
 
       <section class="panel">
         <h2>Notifiche email</h2>
-        <p class="muted">Se il dispositivo è collegato a Sheltr Cloud le notifiche le manda il portale. Se il portale non c'è (non configurato o irraggiungibile) ma c'è internet, le manda il dispositivo a questi indirizzi: così non arrivano doppioni e non si resta scoperti.</p>
+        <p class="muted">Se il dispositivo è collegato a Smart Domo Cerebro le notifiche le manda il portale. Se il portale non c'è (non configurato o irraggiungibile) ma c'è internet, le manda il dispositivo a questi indirizzi: così non arrivano doppioni e non si resta scoperti.</p>
         <div class="switch" style="margin-top:0.75rem"><input id="cfg-email-enabled" type="checkbox" /><label for="cfg-email-enabled">Manda le notifiche via email quando il portale non c'è</label></div>
         <div class="fields" style="margin-top:0.75rem">
           <div class="field"><label for="cfg-email-host">Server SMTP</label><input id="cfg-email-host" type="text" placeholder="smtp.miodominio.it" /></div>
@@ -532,7 +671,7 @@
           <div class="field"><label for="cfg-email-user">Utente</label><input id="cfg-email-user" type="text" autocomplete="off" placeholder="vuoto se non serve login" /></div>
           <div class="field"><label for="cfg-email-pass">Password</label><input id="cfg-email-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
           <div class="field"><label for="cfg-email-from">Indirizzo mittente</label><input id="cfg-email-from" type="text" placeholder="gateway@miodominio.it" /></div>
-          <div class="field"><label for="cfg-email-fromname">Nome mittente</label><input id="cfg-email-fromname" type="text" placeholder="Sheltr ESP" /></div>
+          <div class="field"><label for="cfg-email-fromname">Nome mittente</label><input id="cfg-email-fromname" type="text" placeholder="Cerebro Lite" /></div>
           <div class="field"><label for="cfg-email-to">Destinatari</label><input id="cfg-email-to" type="text" placeholder="uno o più indirizzi separati da virgola" /></div>
         </div>
         <div class="row" style="margin-top:0.75rem">
@@ -644,6 +783,9 @@
     sequenceTarget: null,
     token: localStorage.getItem("sheltr_token") || "",
     systemToken: localStorage.getItem("sheltr_system") || "",
+    zigbee: null,
+    zigbeeEdits: new Map(),  // ieee -> valori modificati e non ancora salvati
+    zigbeePairEndsAt: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -654,7 +796,7 @@
     return node;
   };
 
-  // Set di icone lucide (le stesse usate dal portale Sheltr Cloud), disegnate inline
+  // Set di icone lucide (le stesse usate dal portale Smart Domo Cerebro), disegnate inline
   // per non dipendere da risorse esterne: il gateway deve funzionare anche offline.
   const ICONS = {
     clock3: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16.5 12"/>',
@@ -662,6 +804,7 @@
     refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M21 21v-5h-5"/>',
     arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
   };
 
   function icon(name, className) {
@@ -669,7 +812,7 @@
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("fill", "none");
     svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-width", "1.5");  // 1px a 16px, come le icone del portale
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("aria-hidden", "true");
@@ -681,7 +824,10 @@
   function iconButton(name, className, iconClass, title) {
     const button = el("button", "icon-btn " + (className || ""));
     button.appendChild(icon(name, iconClass));
-    if (title) button.title = title;
+    if (title) {
+      button.title = title;
+      button.setAttribute("aria-label", title);
+    }
     return button;
   }
 
@@ -737,10 +883,16 @@
       button.classList.toggle("active", button.dataset.view === view);
     }
     if (view === "config" && !state.config) loadConfig().catch((error) => toast(error.message, true));
-    if (view === "config") loadCloudStatus().catch(() => {});
+    if (view === "config") {
+      loadCloudStatus().catch(() => {});
+      loadZigbee().catch(() => {});
+    }
     if (view === "system") {
       renderSystemGate();
-      if (state.systemToken) loadSystem().catch(() => {});
+      if (state.systemToken) {
+        loadSystem().catch(() => {});
+        loadZigbee().catch(() => {});
+      }
     }
   }
 
@@ -751,7 +903,8 @@
 
   function renderHeader() {
     const meta = state.meta || {};
-    $("device-name").textContent = meta.name || "Sheltr ESP";
+    $("device-name").textContent = meta.name || meta.product || "Cerebro";
+    document.title = $("device-name").textContent;
     $("btn-logout").classList.toggle("hidden", !meta.authRequired);
 
     const network = meta.network || {};
@@ -763,6 +916,27 @@
     else if (network.interface === "hotspot") { text = "HOTSPOT " + (network.ssid || ""); cls = "dot warn"; }
     dot.className = cls;
     $("net-text").textContent = text;
+    renderFeatures();
+  }
+
+  // Le sezioni che non riguardano questa scheda non si mostrano. Senza `features`
+  // (firmware più vecchio) si mostra tutto, come prima.
+  function hasFeature(name) {
+    const features = (state.meta && state.meta.features) || null;
+    if (!features) return name !== "zigbee";
+    return Boolean(features[name]);
+  }
+
+  function renderFeatures() {
+    const meta = state.meta || {};
+    $("row-eth-enabled").classList.toggle("hidden", !hasFeature("ethernet"));
+    $("cloud-transport-field").classList.toggle("hidden", !hasFeature("usrLink"));
+    $("panel-zigbee").classList.toggle("hidden", !hasFeature("zigbee"));
+    $("panel-zigbee-system").classList.toggle("hidden", !hasFeature("zigbee"));
+    if (meta.firmwareAsset) $("ota-asset").textContent = meta.firmwareAsset;
+    $("cfg-email-fromname").placeholder = meta.product || "Cerebro";
+    // Resta visibile anche a collegamento riuscito, per leggere il nuovo indirizzo.
+    if (meta.apMode) $("panel-setup-wifi").classList.remove("hidden");
   }
 
   // ---------------------------------------------------------------- controllo
@@ -831,6 +1005,18 @@
       { thermostatId: id, setpoint: pending.value }, "Setpoint termostato");
   }
 
+  // Spegnere annulla la regolazione in attesa; accendere la usa subito.
+  async function toggleThermostat(item, next) {
+    const pending = state.pendingSetpoint.get(item.id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      state.pendingSetpoint.delete(item.id);
+    }
+    const body = { thermostatId: item.id, power: next };
+    if (next && pending) body.setpoint = pending.value;
+    await command("thermostat", item.id, "/api/thermostats/command", body, "Comando termostato");
+  }
+
   async function toggleFavorite(id, next) {
     try {
       await api("/api/favorites", { method: "POST", body: { id, favorite: next } });
@@ -861,30 +1047,27 @@
     return null;
   }
 
-  function tileHead(item, showRoom, withProfile = true) {
+  // `extra.status`: pallino di stato dopo il nome. `extra.action`: pulsante prima dell'orologio.
+  function tileHead(item, showRoom, withProfile = true, extra = {}) {
     const head = el("div", "tile-head");
-    const left = el("div");
-    left.style.minWidth = "0";
-
     const title = el("div", "tile-title");
-    title.style.display = "flex";
-    title.style.alignItems = "center";
-    title.style.gap = "0.375rem";
-    title.appendChild(el("span", null, item.name));
+    const name = el("span", "tile-name", item.name);
+    name.title = item.name;
+    title.appendChild(name);
+    if (extra.status) title.appendChild(extra.status);
     const dot = busDot(item);
     if (dot) {
       const activity = el("span", dot.cls);
       activity.title = dot.title;
       title.appendChild(activity);
     }
-    left.appendChild(title);
-    if (showRoom) left.appendChild(el("div", "tile-sub", item.room));
-    head.appendChild(left);
+    head.appendChild(title);
 
     const actions = el("div", "tile-actions");
+    if (extra.action) actions.appendChild(extra.action);
     if (withProfile) {
       const enabled = item.profile && item.profile.enabled;
-      const profile = iconButton("clock3", "ghost", enabled ? "icon-sky" : "icon-muted",
+      const profile = iconButton("clock3", "ghost", enabled ? "icon-active" : "icon-muted",
         enabled ? "Profilo orario attivo" : "Profilo orario");
       profile.addEventListener("click", () => openProfile(item));
       actions.appendChild(profile);
@@ -894,6 +1077,7 @@
     star.addEventListener("click", () => toggleFavorite(item.id, !item.favorite));
     actions.appendChild(star);
     head.appendChild(actions);
+    if (showRoom) head.appendChild(el("div", "tile-sub", item.room));
     return head;
   }
 
@@ -955,46 +1139,55 @@
 
   function thermostatTile(item, showRoom) {
     const tile = el("div", "tile");
-    const head = tileHead(item, showRoom);
-    const title = head.firstChild.firstChild;
-    title.style.display = "flex";
-    title.style.alignItems = "center";
-    title.style.gap = "0.375rem";
+    if (item.readOnly) {  // sonda: misura e basta
+      tile.appendChild(tileHead(item, showRoom, false));
+      const value = el("div", "temp", typeof item.temperature === "number" ? item.temperature.toFixed(1) : "--.-");
+      value.appendChild(el("small", null, " °C"));
+      tile.appendChild(value);
+      return tile;
+    }
+    const disabled = state.busy.has(busyKey("thermostat", item.id));
+    const on = item.isOn !== false;
     const dot = el("span", "dot-thermo" + (item.isActive ? " active pulse" : ""));
     dot.title = item.isActive ? "Relè attivo" : "Relè non attivo";
-    title.prepend(dot);
-    tile.appendChild(head);
+    const power = iconButton("power", "ghost", "icon-power" + (on ? " active" : ""),
+      on ? "Acceso: tocca per spegnere" : "Spento: tocca per accendere");
+    power.setAttribute("aria-pressed", String(on));
+    power.disabled = disabled;
+    power.addEventListener("click", () => toggleThermostat(item, !on));
+    tile.appendChild(tileHead(item, showRoom, true, { status: dot, action: power }));
 
     const temp = el("div", "temp");
     temp.textContent = (item.temperature === null || item.temperature === undefined) ? "--.-" : Number(item.temperature).toFixed(1);
     temp.appendChild(el("small", null, " °C"));
     tile.appendChild(temp);
 
-    const disabled = state.busy.has(busyKey("thermostat", item.id));
-    const modes = el("div", "row2");
-    for (const [label, mode] of [["INVERNO", "winter"], ["ESTATE", "summer"]]) {
-      const button = el("button", "btn-sel small" + (item.mode === mode ? " active" : ""), label);
-      button.disabled = disabled;
-      button.addEventListener("click", () => command("thermostat", item.id, "/api/thermostats/command", { thermostatId: item.id, mode }, "Comando termostato"));
-      modes.appendChild(button);
+    if (!item.heatingOnly) {  // chi non ha il freddo non ha stagioni da scegliere
+      const modes = el("div", "row2");
+      for (const [label, mode] of [["INVERNO", "winter"], ["ESTATE", "summer"]]) {
+        const button = el("button", "btn-sel small" + (item.mode === mode ? " active" : ""), label);
+        button.disabled = disabled;
+        button.addEventListener("click", () => command("thermostat", item.id, "/api/thermostats/command", { thermostatId: item.id, mode }, "Comando termostato"));
+        modes.appendChild(button);
+      }
+      tile.appendChild(modes);
     }
-    tile.appendChild(modes);
 
+    tile.classList.add("tile-wide");
     // Il setpoint in attesa di invio ha la precedenza sul valore letto dal bus:
     // mentre l'utente preme +/− la tile mostra dove sta andando, non dov'era.
     const pending = state.pendingSetpoint.get(item.id);
     const setpoint = pending ? pending.value : Number(item.setpoint ?? 21);
 
-    const controls = el("div", "row");
-    controls.style.flexWrap = "nowrap";
-    const minus = el("button", "small", "−");
-    const plus = el("button", "small", "+");
-    minus.style.flex = "1"; plus.style.flex = "1";
+    const controls = el("div", "controls");
+    const minus = el("button", "btn-sel step", "−");
+    const plus = el("button", "btn-sel step", "+");
+    minus.setAttribute("aria-label", "Diminuisci setpoint"); plus.setAttribute("aria-label", "Aumenta setpoint");
     minus.disabled = disabled; plus.disabled = disabled;
     const box = el("div", "setpoint");
-    box.appendChild(el("span", null, pending ? "Invio tra poco" : "Setpoint"));
-    const value = el("span", null, setpoint.toFixed(1) + "°");
-    if (pending) value.style.color = "var(--sky)";
+    box.appendChild(el("span", null, pending ? "Invio tra poco" : on ? "Setpoint" : "Spento"));
+    // Da spento, in grigio: la temperatura a cui si riaccende.
+    const value = el("strong", pending ? "is-pending" : on ? "" : "is-off", setpoint.toFixed(1) + "°");
     box.appendChild(value);
     const adjust = (delta) => {
       const next = Math.min(30, Math.max(5, Math.round((setpoint + delta) * 2) / 2));
@@ -1068,9 +1261,7 @@
       const room = rooms.find((item) => item.name === state.room);
       if (!room) { state.room = null; renderControl(); return; }
       const crumb = el("div", "crumb");
-      const back = el("button", "small icon-btn primary");
-      back.appendChild(icon("arrowLeft"));
-      back.appendChild(el("span", null, "Stanze"));
+      const back = iconButton("arrowLeft", "ghost", "", "Torna alle stanze");
       back.addEventListener("click", () => { state.room = null; renderControl(); });
       crumb.appendChild(back);
       crumb.appendChild(el("h2", null, room.name));
@@ -1132,28 +1323,9 @@
     const active = Boolean(live && live.active);
     const tile = el("div", "tile");
 
-    const head = el("div", "tile-head");
-    const left = el("div");
-    left.style.minWidth = "0";
-    const title = el("div", "tile-title");
-    title.style.display = "flex";
-    title.style.alignItems = "center";
-    title.style.gap = "0.375rem";
     const contact = el("span", "dot-thermo" + (active ? " active pulse" : ""));
     contact.title = active ? "Contatto chiuso" : "Contatto aperto";
-    title.appendChild(contact);
-    title.appendChild(el("span", null, item.name));
-    left.appendChild(title);
-    if (showRoom) left.appendChild(el("div", "tile-sub", item.room));
-    head.appendChild(left);
-
-    const actions = el("div", "tile-actions");
-    const star = iconButton("star", "ghost", "icon-star" + (item.favorite ? " active" : ""),
-      item.favorite ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti");
-    star.addEventListener("click", () => toggleFavorite(item.id, !item.favorite));
-    actions.appendChild(star);
-    head.appendChild(actions);
-    tile.appendChild(head);
+    tile.appendChild(tileHead(item, showRoom, false, { status: contact }));
 
     tile.appendChild(el("div", "tile-sub", item.sequenceName
       ? "→ " + item.sequenceName
@@ -1206,8 +1378,12 @@
         fields.appendChild(timeField("Dalle", entry.from || "00:00", (value) => { entry.from = value; }));
         fields.appendChild(timeField("Alle", entry.to || "23:59", (value) => { entry.to = value; }));
         fields.appendChild(numberField("Setpoint °C", entry.setpoint ?? 21, 5, 30, (value) => { entry.setpoint = value; }, 0.5));
-        fields.appendChild(selectField("Stagione", [["Inverno", "winter"], ["Estate", "summer"]],
-          entry.mode || "winter", (value) => { entry.mode = value; }));
+        if (isHeatingOnly(target.board.id + "-c" + target.channel.channel)) {
+          entry.mode = "winter";
+        } else {
+          fields.appendChild(selectField("Stagione", [["Inverno", "winter"], ["Estate", "summer"]],
+            entry.mode || "winter", (value) => { entry.mode = value; }));
+        }
       } else {
         fields.appendChild(timeField("Orario", entry.time || "00:00", (value) => { entry.time = value; }));
         const options = kind === "shutter" ? [["Su", "up"], ["Giù", "down"]] : [["Accendi", "on"], ["Spegni", "off"]];
@@ -1240,9 +1416,19 @@
 
   // ------------------------------------------------------------- sequencer
 
+  // Termostato che non ha l'estate (lo dice il coordinatore Zigbee).
+  function isHeatingOnly(entityId) {
+    for (const room of (state.status && state.status.rooms) || []) {
+      const found = (room.thermostats || []).find((item) => item.id === entityId);
+      if (found) return Boolean(found.heatingOnly);
+    }
+    return false;
+  }
+
   function allChannels() {
     const list = [];
     for (const board of (state.config && state.config.boards) || []) {
+      if (isProbeBoard(board)) continue;  // una sonda non ha azioni da eseguire
       for (const channel of board.channels || []) {
         list.push({
           id: board.id + "-c" + channel.channel,
@@ -1416,7 +1602,8 @@
       const actionCell = document.createElement("td");
       if (step.channelId) {
         const kind = channelKind(step.channelId);
-        const options = KIND_ACTIONS[kind] || KIND_ACTIONS.light;
+        const options = (KIND_ACTIONS[kind] || KIND_ACTIONS.light).filter(([, value]) =>
+          !(kind === "thermostat" && value === "mode" && step.action !== "mode" && isHeatingOnly(step.channelId)));
         if (!step.action) step.action = options[0][1];
         const actionSelect = document.createElement("select");
         for (const [label, value] of options) {
@@ -1596,14 +1783,23 @@
       const box = el("div", "board");
       const head = el("div", "board-head");
       head.appendChild(el("strong", null, board.name || board.id));
-      const remove = el("button", "small danger", "Elimina");
-      remove.addEventListener("click", () => { boards.splice(index, 1); renderBoards(); });
-      head.appendChild(remove);
+      if (board.zigbee) {
+        head.appendChild(el("span", "chip", "Zigbee"));
+      } else {
+        const remove = el("button", "small danger", "Elimina");
+        remove.addEventListener("click", () => { boards.splice(index, 1); renderBoards(); });
+        head.appendChild(remove);
+      }
       box.appendChild(head);
 
       const fields = el("div", "fields");
       fields.appendChild(textField("Nome", board.name, (value) => { board.name = value; }));
       fields.appendChild(readOnlyField("ID scheda (UUID)", board.id));
+      if (board.zigbee) {
+        // Tipo e canali li dice il dispositivo; indirizzo e rimozione stanno nel pannello Zigbee.
+        fields.appendChild(readOnlyField("Tipo", isProbeBoard(board) ? "Sonda" : BOARD_KINDS[board.kind] || board.kind));
+        fields.appendChild(readOnlyField("Indirizzo", String(board.address)));
+      } else {
       fields.appendChild(selectField("Tipo",
         [["Luci", "light"], ["Tapparelle", "shutter"], ["Dimmer", "dimmer"], ["Termostato", "thermostat"]],
         board.kind, (value) => {
@@ -1621,6 +1817,7 @@
       fields.appendChild(numberField("Canale finale", board.channelEnd, 1, 8, (value) => {
         board.channelEnd = value; board.channels = buildChannels(board); renderBoards();
       }));
+      }
       box.appendChild(fields);
 
       const table = document.createElement("table");
@@ -1634,7 +1831,7 @@
         row.appendChild(inputCell(channel.room, (value) => { channel.room = value; }));
 
         const favoriteCell = document.createElement("td");
-        const star = el("button", "ghost star" + (channel.favorite ? " active" : ""), channel.favorite ? "★" : "☆");
+        const star = iconButton("star", "ghost", "icon-star" + (channel.favorite ? " active" : ""), "Preferito");
         star.addEventListener("click", () => {
           channel.favorite = !channel.favorite;
           renderBoards();
@@ -1649,13 +1846,18 @@
         notify.checked = Boolean(channel.notifyOnChange);
         notify.disabled = !(state.config.cloud && state.config.cloud.enabled);
         notify.title = notify.disabled
-          ? "Collega il dispositivo a Sheltr Cloud per usare le notifiche"
+          ? "Collega il dispositivo a Smart Domo Cerebro per usare le notifiche"
           : "Notifica inviata dal portale al cambio di stato";
         notify.addEventListener("change", () => { channel.notifyOnChange = notify.checked; });
         notifyCell.appendChild(notify);
         row.appendChild(notifyCell);
 
         const profileCell = document.createElement("td");
+        if (isProbeBoard(board)) {
+          row.appendChild(profileCell);
+          table.appendChild(row);
+          continue;
+        }
         const button = el("button", "small", (channel.profile && channel.profile.enabled) ? "Attivo" : "Imposta");
         button.addEventListener("click", () => openProfileDialog(board, channel));
         profileCell.appendChild(button);
@@ -1665,6 +1867,17 @@
       box.appendChild(table);
       container.appendChild(box);
     });
+  }
+
+  const BOARD_KINDS = { light: "Luci", shutter: "Tapparelle", dimmer: "Dimmer", thermostat: "Termostato" };
+
+  function zigbeeDevice(ieee) {
+    return ((state.zigbee && state.zigbee.devices) || []).find((device) => device.ieee === ieee);
+  }
+
+  function isProbeBoard(board) {
+    const device = board.zigbee && zigbeeDevice(board.zigbee);
+    return Boolean(device && device.kind === "probe");
   }
 
   function buildChannels(board) {
@@ -1738,11 +1951,11 @@
     $("cfg-email-user").value = email.username || "";
     $("cfg-email-pass").value = "";
     $("cfg-email-from").value = email.from || "";
-    $("cfg-email-fromname").value = email.fromName || "Sheltr ESP";
+    $("cfg-email-fromname").value = email.fromName || (state.meta && state.meta.product) || "Cerebro";
     $("cfg-email-to").value = email.recipients || "";
 
     $("cfg-hostname").value = config.network.hostname || "";
-    $("cfg-mdns").textContent = "http://" + (config.network.hostname || "sheltr") + ".local";
+    $("cfg-mdns").textContent = "http://" + (config.network.hostname || "cerebro") + ".local";
     $("cfg-eth-enabled").checked = config.network.ethEnabled;
     $("cfg-dhcp").checked = config.network.dhcp;
     $("cfg-ip").value = config.network.ip || "";
@@ -1871,8 +2084,7 @@
       row.appendChild(inputCell(item.room || "Senza stanza", (value) => { item.room = value; }));
 
       const favoriteCell = document.createElement("td");
-      const star = el("button", "ghost star" + (item.favorite ? " active" : ""));
-      star.appendChild(icon("star", "icon-star" + (item.favorite ? " active" : "")));
+      const star = iconButton("star", "ghost", "icon-star" + (item.favorite ? " active" : ""), "Preferito");
       star.addEventListener("click", () => {
         item.favorite = !item.favorite;
         renderInputsAssign();
@@ -2189,6 +2401,339 @@
     renderCloudState(await api("/api/cloud/status"));
   }
 
+  // ------------------------------------------------------------------- Zigbee
+
+  const ZIGBEE_KINDS = {
+    light: "Luci / relè", dimmer: "Dimmer", shutter: "Tapparella", thermostat: "Termostato",
+    probe: "Sonda di temperatura", input: "Ingresso (pulsante o sensore)",
+  };
+
+  async function loadZigbee() {
+    if (!hasFeature("zigbee")) return;
+    applyZigbee((await api("/api/zigbee")).zigbee);
+  }
+
+  function applyZigbee(zigbee) {
+    state.zigbee = zigbee;
+    state.zigbeePairEndsAt = zigbee.pairing > 0 ? Date.now() + zigbee.pairing * 1000 : 0;
+    renderZigbeeState();
+    renderZigbeeDevices();
+    renderZigbeeSystem();
+    if (zigbeeBoardsOutdated()) mergeZigbeeBoards().catch(() => {});
+  }
+
+  async function zigbeeAction(path, body, message) {
+    try {
+      applyZigbee((await api("/api/zigbee/" + path, { method: "POST", body: body || {} })).zigbee);
+      if (message) toast(message);
+      return true;
+    } catch (error) {
+      toast(error.message, true);
+      return false;
+    }
+  }
+
+  function renderZigbeeState() {
+    const zigbee = state.zigbee || {};
+    const ready = zigbee.state === "ready";
+    const count = (zigbee.devices || []).length;
+    const states = {
+      ready: ["on", "Rete attiva", count ? (count === 1 ? "1 dispositivo" : count + " dispositivi") + " · canale " + zigbee.channel
+        : "Nessun dispositivo: premi «Aggiungi dispositivo» per abbinare il primo."],
+      starting: ["warn", "Avvio…", "Il coordinatore sta creando la rete."],
+      failed: ["off", "Rete non avviata", zigbee.lastError || "Il coordinatore riprova da solo fra poco."],
+      offline: ["off", "Coordinatore assente", "Il modulo Zigbee (U6) non risponde: controlla che sia programmato con il firmware del coordinatore."],
+    };
+    const [cls, label, hint] = states[zigbee.state] || states.offline;
+    $("zb-dot").className = "dot " + cls;
+    $("zb-state").textContent = label;
+    $("zb-hint").textContent = hint;
+    $("btn-zb-pair").disabled = !ready;
+    renderZigbeePairing();
+  }
+
+  function renderZigbeePairing() {
+    const left = Math.max(0, Math.ceil((state.zigbeePairEndsAt - Date.now()) / 1000));
+    $("zb-pairing").classList.toggle("hidden", left === 0);
+    $("btn-zb-pair").classList.toggle("hidden", left > 0);
+    $("zb-time").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    const joined = state.zigbee && state.zigbee.lastJoined;
+    $("zb-joined").textContent = joined ? "Trovato: " + joined : "Nessun dispositivo trovato finora.";
+  }
+
+  function renderZigbeeDevices() {
+    const container = $("zb-devices");
+    // Non si ridisegna sotto le dita di chi sta scrivendo.
+    if (container.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+    container.innerHTML = "";
+    const zigbee = state.zigbee || {};
+    for (const device of zigbee.devices || []) container.appendChild(zigbeeBox(device));
+    for (const orphan of zigbee.orphans || []) {
+      const box = el("div", "board");
+      const head = el("div", "board-head");
+      head.appendChild(el("strong", null, orphan.name));
+      const remove = el("button", "small danger", "Elimina scheda");
+      remove.addEventListener("click", () => zigbeeAction("remove", { ieee: orphan.ieee }, "Scheda eliminata"));
+      head.appendChild(remove);
+      box.appendChild(head);
+      box.appendChild(el("p", "muted", "Indirizzo " + orphan.address + ": il dispositivo non è nella rete Zigbee. Abbinalo di nuovo per ritrovare stanza e profili, oppure elimina la scheda."));
+      container.appendChild(box);
+    }
+  }
+
+  function zigbeeBox(device) {
+    const box = el("div", "board");
+    const head = el("div", "board-head");
+    const title = el("strong", null, device.name || device.ieee);
+    head.appendChild(title);
+    const actions = el("div", "row");
+    if (device.stage === "failed") {
+      const retry = el("button", "small", "Riprova");
+      retry.addEventListener("click", () => zigbeeAction("retry", { ieee: device.ieee }, "Riconoscimento riavviato"));
+      actions.appendChild(retry);
+    }
+    const remove = el("button", "small danger", "Rimuovi");
+    remove.addEventListener("click", () => {
+      if (!confirm("Rimuovere «" + (device.name || device.ieee) + "» dalla rete Zigbee? La sua scheda, con stanza e profili, viene eliminata.")) return;
+      state.zigbeeEdits.delete(device.ieee);
+      zigbeeAction("remove", { ieee: device.ieee }, "Rimozione in corso");
+    });
+    actions.appendChild(remove);
+    head.appendChild(actions);
+    box.appendChild(head);
+
+    const info = el("div", "zb-meta");
+    const chip = (text, dot) => {
+      const node = el("span", "chip");
+      if (dot) node.appendChild(el("span", "dot " + dot));
+      node.appendChild(el("span", null, text));
+      info.appendChild(node);
+    };
+    if (device.stage === "interview") chip("Riconoscimento in corso…", "warn");
+    else if (device.stage === "failed") chip("Non riconosciuto", "off");
+    else chip(device.online ? "Raggiungibile" : "Non raggiungibile", device.online ? "on" : "off");
+    if (ZIGBEE_KINDS[device.kind]) {
+      chip(ZIGBEE_KINDS[device.kind] + (device.channels > 1 ? " · " + device.channels + " canali" : ""));
+    }
+    if (typeof device.temperature === "number") chip(device.temperature.toFixed(1) + " °C");
+    if (typeof device.humidity === "number") chip(device.humidity + " % umidità");
+    if (typeof device.position === "number") chip("Aperta al " + device.position + " %");
+    if (typeof device.power === "number") chip(Math.round(device.power) + " W");
+    if (typeof device.battery === "number") chip("Batteria " + device.battery + " %", device.battery <= 15 ? "off" : "");
+    if (device.lqi) chip("Segnale " + Math.round(device.lqi * 100 / 255) + " %");
+    box.appendChild(info);
+
+    if (device.stage === "failed") {
+      if (device.datapoints) {
+        box.appendChild(el("p", "muted", "Usa il protocollo proprietario Tuya e questo modello non è ancora tra quelli conosciuti. Per aggiungerlo servono il nome qui sotto e i dati che sta inviando:"));
+        box.appendChild(el("p", "mono", device.datapoints));
+      } else {
+        box.appendChild(el("p", "muted", "Il dispositivo si è collegato ma non ha detto cosa sa fare. Se è a batteria premi un suo pulsante per svegliarlo e poi «Riprova»."));
+      }
+    }
+
+    if (device.stage === "ready") {
+      const edits = state.zigbeeEdits.get(device.ieee) || {};
+      const save = el("button", "small primary", "Salva dispositivo");
+      save.disabled = !Object.keys(edits).length;
+      const edit = (key, value) => {
+        if (value === device[key]) delete edits[key];
+        else edits[key] = value;
+        if (Object.keys(edits).length) state.zigbeeEdits.set(device.ieee, edits);
+        else state.zigbeeEdits.delete(device.ieee);
+        save.disabled = !Object.keys(edits).length;
+      };
+      const fields = el("div", "fields");
+      const field = (label, type, key, limits) => {
+        const wrap = el("div", "field");
+        const input = document.createElement("input");
+        input.id = "zb-" + key + "-" + device.ieee;
+        input.type = type;
+        if (limits) { input.min = limits[0]; input.max = limits[1]; }
+        input.value = key in edits ? edits[key] : device[key] ?? "";
+        input.addEventListener("input", () => edit(key, type === "number" ? Number(input.value) : input.value));
+        const caption = el("label", null, label);
+        caption.htmlFor = input.id;
+        wrap.appendChild(caption);
+        wrap.appendChild(input);
+        fields.appendChild(wrap);
+      };
+      field("Nome", "text", "name");
+      if (device.kind !== "input") field("Indirizzo sul bus", "number", "address", [1, 254]);
+      if (device.kind === "input" || device.inputs) field("Scenario inviato (AAnn, 0 = nessuno)", "number", "scenario", [0, 255]);
+      box.appendChild(fields);
+      if (device.kind === "input") {
+        box.appendChild(el("p", "muted", "Quando il pulsante viene premuto o il sensore scatta parte lo scenario indicato: avvia le sequenze con lo stesso «Comando bus» e arriva anche alle altre schede sul bus."));
+      }
+      save.addEventListener("click", async () => {
+        save.disabled = true;
+        const body = Object.assign({ ieee: device.ieee }, edits);
+        state.zigbeeEdits.delete(device.ieee);
+        if (!await zigbeeAction("device", body, "Dispositivo salvato")) {
+          state.zigbeeEdits.set(device.ieee, edits);
+          save.disabled = false;
+          return;
+        }
+        // La conferma arriva dal coordinatore: si rilegge subito dopo.
+        setTimeout(() => loadZigbee().then(mergeZigbeeBoards).catch(() => {}), 700);
+      });
+      const row = el("div", "row");
+      row.style.marginTop = "0.6rem";
+      row.appendChild(save);
+      box.appendChild(row);
+    }
+
+    const label = [device.manufacturer, device.model].filter(Boolean).join(" · ");
+    box.appendChild(el("p", "muted mono", (label ? label + " · " : "") + device.ieee));
+    return box;
+  }
+
+  // Le schede dei dispositivi Zigbee le crea e le toglie il gateway: si riportano nella
+  // configurazione aperta senza perdere le altre modifiche non ancora salvate.
+  function zigbeeBoardsOutdated() {
+    if (!state.config || !state.zigbee) return false;
+    const wanted = new Map();
+    for (const device of state.zigbee.devices || []) {
+      if (device.boardId) wanted.set(device.boardId, device.address);
+    }
+    const orphans = new Set((state.zigbee.orphans || []).map((orphan) => orphan.ieee));
+    const current = (state.config.boards || []).filter((board) => board.zigbee && !orphans.has(board.zigbee));
+    return current.length !== wanted.size ||
+      current.some((board) => wanted.get(board.id) !== board.address);
+  }
+
+  async function mergeZigbeeBoards() {
+    if (!state.config || mergeZigbeeBoards.running) return;
+    mergeZigbeeBoards.running = true;
+    try {
+      const fresh = ((await api("/api/config")).boards || []).filter((board) => board.zigbee);
+      if (!state.config) return;
+      const known = new Map((state.config.boards || []).map((board) => [board.id, board]));
+      const merged = fresh.map((board) => {
+        const mine = known.get(board.id);
+        if (!mine) return board;
+        const renamed = mine.name !== board.name;
+        const channels = new Map((mine.channels || []).map((channel) => [channel.channel, channel]));
+        board.channels = (board.channels || []).map((channel) => {
+          const edited = channels.get(channel.channel);
+          if (!edited) return channel;
+          return renamed ? Object.assign({}, edited, { name: channel.name }) : edited;
+        });
+        return board;
+      });
+      state.config.boards = (state.config.boards || []).filter((board) => !board.zigbee).concat(merged);
+      renderBoards();
+      renderSequences();
+      renderRoomColors();
+    } finally {
+      mergeZigbeeBoards.running = false;
+    }
+  }
+
+  function renderZigbeeSystem() {
+    const kv = $("zb-kv");
+    const zigbee = state.zigbee || {};
+    kv.innerHTML = "";
+    for (const [key, value] of [
+      ["Stato", $("zb-state").textContent],
+      ["Firmware coordinatore", zigbee.firmware || "—"],
+      ["Canale", zigbee.channel || "—"],
+      ["PAN ID", zigbee.pan ? "0x" + zigbee.pan : "—"],
+      ["Dispositivi", (zigbee.devices || []).length],
+      ["Messaggi corrotti sul collegamento interno", zigbee.crcErrors || 0],
+      ["Ultimo errore", zigbee.lastError || "—"],
+    ]) {
+      kv.appendChild(el("dt", null, key));
+      kv.appendChild(el("dd", null, String(value)));
+    }
+    $("btn-zb-reset").disabled = !zigbee.state || zigbee.state === "offline";
+  }
+
+  // -------------------------------------------------------------------- WiFi
+
+  async function scanWifi(button) {
+    button.disabled = true;
+    try {
+      const data = await api("/api/wifi/scan");
+      // La stessa rete arriva da più ripetitori: si tiene il segnale migliore.
+      const networks = [];
+      for (const network of (data.networks || []).sort((a, b) => b.rssi - a.rssi)) {
+        if (network.ssid && !networks.some((item) => item.ssid === network.ssid)) networks.push(network);
+      }
+      const list = $("wifi-list");
+      list.innerHTML = "";
+      const buttons = $("setup-networks");
+      buttons.innerHTML = "";
+      for (const network of networks) {
+        const option = document.createElement("option");
+        option.value = network.ssid;
+        option.label = network.ssid + " (" + network.rssi + " dBm)";
+        list.appendChild(option);
+        const pick = el("button", "small", network.ssid);
+        pick.title = network.rssi + " dBm" + (network.secure ? "" : " · rete aperta");
+        pick.addEventListener("click", () => { $("setup-ssid").value = network.ssid; $("setup-pass").focus(); });
+        buttons.appendChild(pick);
+      }
+      return networks.length;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function setupConnect() {
+    const ssid = $("setup-ssid").value.trim();
+    if (!ssid) { toast("Scegli una rete WiFi", true); return; }
+    const button = $("btn-setup-connect");
+    const hint = $("setup-hint");
+    button.disabled = true;
+    hint.textContent = "Collegamento a " + ssid + " in corso, può servire qualche decina di secondi…";
+    const done = (ip, hostname) => {
+      hint.textContent = "Collegato a " + ssid + ". Riporta il telefono o il computer su quella rete e apri http://" + ip + " oppure http://" + hostname;
+      if (state.config) state.config.network.wifiSsid = ssid;
+      $("cfg-wifi-ssid").value = ssid;
+    };
+    try {
+      const response = await fetch("/api/wifi/connect", {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" },
+          state.token ? { Authorization: "Bearer " + state.token } : {}),
+        body: JSON.stringify({ ssid, password: $("setup-pass").value }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Object.assign(new Error(data.error || "Collegamento non riuscito"), { answered: true });
+      done(data.ip, data.hostname);
+    } catch (error) {
+      if (error.answered) {
+        hint.textContent = error.message;
+        toast(error.message, true);
+      } else {
+        // Collegandosi il dispositivo cambia canale radio e l'hotspot può cadere un attimo:
+        // la risposta si perde ma l'esito si legge comunque dallo stato.
+        hint.textContent = "Verifico il collegamento…";
+        const network = await waitForWifi(ssid);
+        if (network) done(network.ip, network.hostname);
+        else hint.textContent = "Non riesco più a parlare col dispositivo: guarda sul suo display se mostra l'indirizzo della rete di casa.";
+      }
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function waitForWifi(ssid) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      try {
+        const meta = await (await fetch("/api/meta", { cache: "no-store" })).json();
+        if (meta.network && meta.network.interface === "wifi" && meta.network.ssid === ssid) {
+          return { ip: meta.network.ip, hostname: meta.hostname };
+        }
+      } catch (error) {
+        // l'hotspot non è ancora tornato raggiungibile
+      }
+    }
+    return null;
+  }
+
   // Prova di invio: salva prima le impostazioni, così verifica quello che si vede.
   async function testEmail() {
     const button = $("btn-email-test");
@@ -2304,11 +2849,11 @@
       ["Spazio OTA", formatBytes(system.freeSketchSpace)],
       ["Orologio", system.timeSynced ? system.time : "non sincronizzato"],
       ["Dominio locale", system.network.mdns],
-      ["Ethernet", system.network.ethernet.connected ? system.network.ethernet.ip + " (" + system.network.ethernet.linkSpeed + " Mbps)" : "non connessa"],
+      ...(hasFeature("ethernet") ? [["Ethernet", system.network.ethernet.connected ? system.network.ethernet.ip + " (" + system.network.ethernet.linkSpeed + " Mbps)" : "non connessa"]] : []),
       ["WiFi", system.network.wifi.connected ? system.network.wifi.ssid + " · " + system.network.wifi.ip + " (" + system.network.wifi.rssi + " dBm)" : "non connesso"],
       ["Hotspot", system.network.accessPoint.active ? system.network.accessPoint.ssid + " · " + system.network.accessPoint.ip : "spento"],
       ["MQTT locale", system.mqtt.local.enabled ? (system.mqtt.local.connected ? "connesso a " + system.mqtt.local.host : "disconnesso · " + (system.mqtt.local.lastError || "")) : "disabilitato"],
-      ["Sheltr Cloud", system.mqtt.cloud.enabled ? ({ paired: "collegato a " + (system.mqtt.cloud.instanceName || ""), pending: "in attesa di essere aggiunto (" + system.mqtt.cloud.code + ")", denied: "rifiutato · " + (system.mqtt.cloud.lastError || "") }[system.mqtt.cloud.state] || "collegamento in corso") : "disabilitato"],
+      ["Smart Domo Cerebro", system.mqtt.cloud.enabled ? ({ paired: "collegato a " + (system.mqtt.cloud.instanceName || ""), pending: "in attesa di essere aggiunto (" + system.mqtt.cloud.code + ")", denied: "rifiutato · " + (system.mqtt.cloud.lastError || "") }[system.mqtt.cloud.state] || "collegamento in corso") : "disabilitato"],
       ["Profili orari", system.schedules.appliedCount + " applicazioni"],
       ["Sequenze eseguite", system.sequencer ? system.sequencer.runCount : 0],
       ["Sequenze in corso", system.sequencer && system.sequencer.active
@@ -2317,6 +2862,9 @@
       ["Comandi scenario dal bus", (system.bus.triggerCount || 0) +
         (system.bus.lastTrigger ? " · ultimo AA" + String(system.bus.lastTrigger).padStart(2, "0") : "")],
     ];
+    const hardware = system.hardware || {};
+    if (hardware.power) rows.push(["Alimentazione", hardware.power === "battery" ? "batteria" : "rete elettrica"]);
+    if (hardware.power) rows.push(["Temperatura scheda", typeof hardware.temperature === "number" ? hardware.temperature.toFixed(1) + " °C" : "sonda assente"]);
     for (const [key, value] of rows) {
       kv.appendChild(el("dt", null, key));
       kv.appendChild(el("dd", null, String(value ?? "")));
@@ -2543,24 +3091,23 @@
     $("btn-email-test").addEventListener("click", testEmail);
     $("cfg-cloud-transport").addEventListener("change", updateCloudTransport);
 
-    $("btn-scan").addEventListener("click", async () => {
-      $("btn-scan").disabled = true;
-      try {
-        const data = await api("/api/wifi/scan");
-        const list = $("wifi-list");
-        list.innerHTML = "";
-        for (const network of data.networks || []) {
-          const option = document.createElement("option");
-          option.value = network.ssid;
-          option.label = network.ssid + " (" + network.rssi + " dBm)";
-          list.appendChild(option);
+    for (const id of ["btn-scan", "btn-setup-scan"]) {
+      $(id).addEventListener("click", async () => {
+        try {
+          toast((await scanWifi($(id))) + " reti trovate");
+        } catch (error) {
+          toast(error.message, true);
         }
-        toast((data.networks || []).length + " reti trovate");
-      } catch (error) {
-        toast(error.message, true);
-      } finally {
-        $("btn-scan").disabled = false;
-      }
+      });
+    }
+    $("btn-setup-connect").addEventListener("click", setupConnect);
+    $("setup-pass").addEventListener("keydown", (event) => { if (event.key === "Enter") setupConnect(); });
+
+    $("btn-zb-pair").addEventListener("click", () => zigbeeAction("pair", { seconds: 180 }));
+    $("btn-zb-stop").addEventListener("click", () => zigbeeAction("pair", { seconds: 0 }));
+    $("btn-zb-reset").addEventListener("click", async () => {
+      if (!confirm("Rifare la rete Zigbee da zero? Tutti i dispositivi vanno abbinati di nuovo e le loro schede, con stanze e profili, vengono eliminate.")) return;
+      if (await zigbeeAction("reset", {}, "Rete Zigbee in ricostruzione")) await mergeZigbeeBoards().catch(() => {});
     });
 
     $("btn-wifi-connect").addEventListener("click", async () => {
@@ -2647,10 +3194,10 @@
         const data = await api("/api/config" + (secrets ? "?secrets=1" : ""));
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
         const stamp = new Date().toISOString().slice(0, 10);
-        const host = (state.config && state.config.network.hostname) || "sheltr";
+        const host = (state.config && state.config.network.hostname) || "cerebro";
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
-        link.download = "sheltr-" + host + "-" + stamp + ".json";
+        link.download = "cerebro-" + host + "-" + stamp + ".json";
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -2834,7 +3381,10 @@
     try {
       const ready = await loadMeta();
       if (!ready) return;
-      setView(state.view);
+      // Dall'hotspot si entra per configurare, non per comandare.
+      const setup = state.meta.apMode && !(state.meta.network && state.meta.network.interface !== "hotspot");
+      setView(setup ? "config" : state.view);
+      if (setup) scanWifi($("btn-setup-scan")).catch(() => {});
       await loadStatus(false);
     } catch (error) {
       toast(error.message, true);
@@ -2843,15 +3393,26 @@
 
   bindEvents();
   boot();
+  // Con la pagina nascosta non si chiede niente al gateway; appena torna in vista, subito.
+  const refreshControl = () => {
+    if (document.hidden || state.view !== "control" || state.busy.size) return;
+    loadStatus(false).catch(() => {});
+  };
+  document.addEventListener("visibilitychange", refreshControl);
   // Il controllo si aggiorna spesso: il pallino di attività sul bus dura pochi secondi.
+  setInterval(refreshControl, 4000);
   setInterval(() => {
-    if (state.view === "control" && !state.busy.size) loadStatus(false).catch(() => {});
-  }, 4000);
-  setInterval(() => {
-    if (state.view === "config") loadCloudStatus().catch(() => {});
+    if (document.hidden || state.view !== "config") return;
+    loadCloudStatus().catch(() => {});
+    loadZigbee().catch(() => {});
   }, 3000);
+  setInterval(() => { if (state.zigbeePairEndsAt) renderZigbeePairing(); }, 500);
   setInterval(() => {
-    if (state.view === "system" && state.systemToken) loadSystem().catch(() => {});
+    if (document.hidden) return;
+    if (state.view === "system" && state.systemToken) {
+      loadSystem().catch(() => {});
+      loadZigbee().catch(() => {});
+    }
     loadMeta().catch(() => {});
   }, 15000);
 })();

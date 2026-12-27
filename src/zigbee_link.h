@@ -1,0 +1,53 @@
+#pragma once
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+
+#include "bus.h"
+
+// Dispositivi Zigbee visti come schede AlgoDomo.
+//
+// Sul Cerebro Remote un secondo micro (U6, vedi boards/zigbee-coordinator) tiene la rete
+// Zigbee e traduce ogni dispositivo in una scheda con il suo indirizzo: qui lo si raggiunge
+// sulla seriale interna. Per il resto del firmware non cambia nulla: i comandi verso quegli
+// indirizzi passano da Bus come tutti gli altri e vengono dirottati qui, e per ogni
+// dispositivo compare una scheda in configurazione con stanze, preferiti e profili orari.
+//
+// Dove il coordinatore non c'e' (SHELTR_HAS_ZIGBEE 0) le funzioni non fanno nulla.
+namespace zigbee {
+
+void begin();
+void loop();
+
+// Il coordinatore risponde ed e' in rete.
+bool ready();
+String state();             // offline | starting | ready | failed
+uint16_t pairingLeft();     // secondi rimasti di pairing, 0 = rete chiusa
+size_t deviceCount();       // dispositivi riconosciuti
+String lastJoined();        // ultimo dispositivo agganciato durante il pairing in corso
+
+// true se a quell'indirizzo risponde un dispositivo Zigbee.
+bool handles(uint8_t address);
+// Esegue un frame AlgoDomo su un dispositivo Zigbee.
+SheltrBus::Result transact(const uint8_t *raw, bool waitResponse);
+
+// Il dispositivo misura soltanto (sonda): niente comandi di setpoint.
+bool isProbe(const String &ieee);
+// Termostato senza il freddo: la stagione non si sceglie.
+bool isHeatingOnly(const String &ieee);
+
+bool pair(uint16_t seconds, String &error);
+// Campi ammessi: name, address, scenario.
+bool configure(const String &ieee, JsonObjectConst values, String &error);
+bool retry(const String &ieee, String &error);
+bool remove(const String &ieee, String &error);
+bool reset(String &error);  // rifa' la rete da zero
+
+// Indirizzi delle schede vere in un documento di configurazione contro quelli Zigbee.
+bool checkBoards(JsonObjectConst config, String &error);
+// Dopo una modifica della configurazione: riporta i nomi al coordinatore.
+void configChanged();
+
+void statusJson(JsonObject out);
+
+}  // namespace zigbee

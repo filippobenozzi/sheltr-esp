@@ -5,6 +5,7 @@
 
 #include <functional>
 
+#include "board_pins.h"
 #include "protocol.h"
 
 // Trasporto seriale del protocollo 1.6.
@@ -17,6 +18,8 @@ class SheltrBus {
   struct Result {
     bool ok = false;
     bool hasFrame = false;
+    // false = l'esito e' definitivo (es. un dispositivo Zigbee ha rifiutato): inutile ripetere.
+    bool retryable = true;
     protocol::Frame frame;
     String error;
     String requestHex;
@@ -26,6 +29,8 @@ class SheltrBus {
   using Validator = std::function<bool(const protocol::Frame &)>;
   // Comando di scenario ricevuto spontaneamente dal bus (0xAA + numero, es. AA01).
   using TriggerHandler = std::function<void(uint16_t)>;
+  // Frame ricevuto a bus fermo, cioe' mandato da qualcun altro.
+  using FrameHandler = std::function<void(const protocol::Frame &)>;
 
   void begin(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t baud, uint32_t timeoutMs);
   void reconfigure(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t baud, uint32_t timeoutMs);
@@ -34,7 +39,7 @@ class SheltrBus {
   Result send(uint8_t address, uint8_t command, const uint8_t *g, size_t gLen,
               bool waitResponse = true, Validator validator = nullptr);
 
-  // Invia un frame già pronto (usato dal bridge Sheltr Cloud, che inoltra i byte verbatim).
+  // Invia un frame già pronto (usato dal bridge Smart Domo Cerebro, che inoltra i byte verbatim).
   Result sendRaw(const uint8_t *raw, bool waitResponse = true, Validator validator = nullptr);
 
   // Polling 0x40 di una scheda.
@@ -45,6 +50,13 @@ class SheltrBus {
   // oppure testo ASCII "AA01").
   void listen();
   void onTrigger(TriggerHandler handler) { trigger_ = handler; }
+  // Scenario attivato da un'altra sorgente (dispositivi Zigbee): stesso percorso.
+  void fireTrigger(uint16_t scenario);
+
+  // Frame di altri master: serve a rispondere per conto dei dispositivi Zigbee, che
+  // cosi' sul bus si vedono come normali schede.
+  void onFrame(FrameHandler handler) { frameHandler_ = handler; }
+  void reply(const uint8_t *raw);
   uint32_t triggerCount() const { return triggers_; }
   uint16_t lastTrigger() const { return lastTrigger_; }
 
@@ -60,6 +72,7 @@ class SheltrBus {
 
  private:
   Result transact(const uint8_t *raw, bool waitResponse, Validator validator);
+  void write(const uint8_t *raw);
 
   HardwareSerial *serial_ = nullptr;
   SemaphoreHandle_t mutex_ = nullptr;
@@ -74,6 +87,7 @@ class SheltrBus {
   String lastError_;
 
   TriggerHandler trigger_ = nullptr;
+  FrameHandler frameHandler_ = nullptr;
   uint8_t listenBuffer_[64] = {0};
   size_t listenUsed_ = 0;
   uint32_t listenLastByteAt_ = 0;

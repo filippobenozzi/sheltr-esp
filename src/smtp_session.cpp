@@ -94,7 +94,7 @@ bool deliver(Transport &transport, const Config &config, const std::vector<std::
     error = reply.empty() ? "il server non ha risposto al saluto" : reply;
     return false;
   }
-  if (!step(transport, "EHLO sheltr", 250, error)) {
+  if (!step(transport, "EHLO cerebro", 250, error)) {
     transport.close();
     return false;
   }
@@ -110,7 +110,7 @@ bool deliver(Transport &transport, const Config &config, const std::vector<std::
       return false;
     }
     // Dopo STARTTLS il dialogo riparte: serve un nuovo EHLO.
-    if (!step(transport, "EHLO sheltr", 250, error)) {
+    if (!step(transport, "EHLO cerebro", 250, error)) {
       transport.close();
       return false;
     }

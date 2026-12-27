@@ -3,6 +3,7 @@
 #include <HardwareSerial.h>
 #include <WiFi.h>
 
+#include "board_pins.h"
 #include "link_codec.h"
 #include "net_manager.h"
 #include "settings.h"
@@ -47,7 +48,9 @@ constexpr uint32_t CONNECT_TIMEOUT_MS = 2500;
 constexpr uint32_t MAX_BACKOFF_MS = 30000;
 
 bool wanted() { return cfg::config().cloud.enabled; }
-bool viaSerial() { return cfg::config().cloud.transport == cfg::CloudTransport::Usr; }
+bool viaSerial() {
+  return SHELTR_HAS_USR_LINK && cfg::config().cloud.transport == cfg::CloudTransport::Usr;
+}
 
 void onDecoded(const char *sub, const uint8_t *payload, size_t length, void *) {
   g_received++;
@@ -87,6 +90,7 @@ void closeSerial() {
 }
 
 void openSerial() {
+#if SHELTR_HAS_USR_LINK
   const cfg::CloudCfg &settings = cfg::config().cloud;
   if (g_serial == nullptr) g_serial = new HardwareSerial(2);
   g_tx = settings.usr.tx;
@@ -105,6 +109,7 @@ void openSerial() {
   g_session++;
   g_connectedAt = millis();
   log_i("Collegamento al portale via DR154: TX=%d RX=%d DE=%d baud=%u", g_tx, g_rx, g_de, g_baud);
+#endif
 }
 
 void closeTcp() {
@@ -124,7 +129,7 @@ void connectTcp() {
     g_lastError = String(F("portale non raggiungibile (")) + settings.host + ":" + settings.port + ")";
     g_nextAttempt = now + g_backoffMs;
     g_backoffMs = min<uint32_t>(g_backoffMs * 2, MAX_BACKOFF_MS);
-    log_w("Sheltr Cloud: %s", g_lastError.c_str());
+    log_w("Portale: %s", g_lastError.c_str());
     return;
   }
   g_tcp.setNoDelay(true);
@@ -190,7 +195,7 @@ void loop() {
   const uint32_t now = millis();
   const uint32_t since = g_lastRxAt ? g_lastRxAt : g_connectedAt;
   if (now - since > ALIVE_WINDOW_MS) {
-    log_w("Sheltr Cloud: nessuna risposta dal portale, mi ricollego");
+    log_w("Portale: nessuna risposta dal portale, mi ricollego");
     g_lastError = F("nessuna risposta dal portale");
     g_tcp.stop();
     g_nextAttempt = now + 1000;

@@ -2,6 +2,7 @@
 
 #include <HTTPClient.h>
 #include <Update.h>
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
 
 #include "json_utils.h"
@@ -16,7 +17,7 @@ namespace updater {
 
 namespace {
 
-constexpr const char *ASSET_NAME = "sheltr-esp-firmware.bin";
+constexpr const char *ASSET_NAME = SHELTR_FW_ASSET;
 
 // Stato della macchina di aggiornamento, letto dall'interfaccia.
 enum class State : uint8_t { Idle, Checking, Available, Downloading, Done, Failed };
@@ -309,7 +310,8 @@ bool startInstall(String &error) {
 
   // Task dedicato: il download dura decine di secondi e il web server deve
   // continuare a rispondere per mostrare l'avanzamento.
-  if (xTaskCreatePinnedToCore(installTask, "sheltr-ota", 12288, nullptr, 1, &g_task, 1) != pdPASS) {
+  if (xTaskCreatePinnedToCore(installTask, "sheltr-ota", 12288, nullptr, 1, &g_task,
+                              portNUM_PROCESSORS - 1) != pdPASS) {
     g_task = nullptr;
     g_state = State::Failed;
     error = F("Impossibile avviare il download");

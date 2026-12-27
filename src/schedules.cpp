@@ -7,6 +7,7 @@
 #include "devices.h"
 #include "sequences.h"
 #include "settings.h"
+#include "zigbee_link.h"
 
 namespace schedules {
 
@@ -18,6 +19,7 @@ uint32_t g_nextRunAt = 15000;
 uint32_t g_lastRunAt = 0;
 uint32_t g_applied = 0;
 std::map<String, uint32_t> g_lastSwitchRun;  // chiave profilo -> minuto assoluto già eseguito
+std::map<String, String> g_bands;            // termostato -> fascia già applicata
 
 int minuteOfDay(const String &value) {
   const int colon = value.indexOf(':');
@@ -61,8 +63,10 @@ void applySwitchProfiles(int nowMinute, int weekday, uint32_t minuteStamp) {
   }
 }
 
-void thermostatTarget(const cfg::Profile &profile, int nowMinute, int weekday, float &setpoint,
-                      String &mode) {
+// Restituisce il nome della fascia in corso: cambia quando ne inizia un'altra, anche se la
+// temperatura è la stessa (il giorno distingue la fascia di oggi da quella di ieri).
+String thermostatTarget(const cfg::Profile &profile, int nowMinute, int weekday, float &setpoint,
+                        String &mode) {
   setpoint = 5.0f;
   mode = "winter";
   const int previousWeekday = weekday <= 1 ? 7 : weekday - 1;
@@ -70,6 +74,7 @@ void thermostatTarget(const cfg::Profile &profile, int nowMinute, int weekday, f
     const int start = minuteOfDay(entry.from);
     const int end = minuteOfDay(entry.to);
     bool match = false;
+    int startedOn = weekday;
     if (start == end) {
       match = dayEnabled(entry.days, weekday);
     } else if (start < end) {
@@ -78,12 +83,15 @@ void thermostatTarget(const cfg::Profile &profile, int nowMinute, int weekday, f
       match = dayEnabled(entry.days, weekday);
     } else {
       match = dayEnabled(entry.days, previousWeekday);
+      startedOn = previousWeekday;
     }
     if (!match) continue;
     setpoint = constrain(roundf(entry.setpoint * 2.0f) / 2.0f, 5.0f, 30.0f);
     mode = entry.mode == "summer" ? "summer" : "winter";
-    return;
+    return entry.from + "-" + entry.to + "/" + String(setpoint, 1) + "/" + mode + "/" +
+           String(startedOn);
   }
+  return "fuori fascia";
 }
 
 // Orari di avvio delle sequenze: ognuna parte per conto suo, anche se più
@@ -114,19 +122,32 @@ void applyThermostatProfiles(int nowMinute, int weekday) {
   for (const cfg::Board &board : cfg::config().boards) {
     if (board.kind != "thermostat") continue;
     for (const cfg::Channel &channel : board.channels) {
-      if (!channel.profile.enabled) continue;
       const String id = cfg::entityId(board.id, channel.channel);
+      if (!channel.profile.enabled) {
+        g_bands.erase(id);
+        continue;
+      }
       float target = 21.0f;
       String mode = "winter";
-      thermostatTarget(channel.profile, nowMinute, weekday, target, mode);
+      const String band = thermostatTarget(channel.profile, nowMinute, weekday, target, mode);
+      if (zigbee::isHeatingOnly(board.zigbee)) mode = "winter";  // "estate" la rifiuterebbe
 
       const devices::ThermostatState *state = devices::thermostatState(id);
+      // La fascia che inizia riaccende; chi viene spento dopo resta spento fino alla prossima.
+      auto applied = g_bands.find(id);
+      const bool starting = applied == g_bands.end() || applied->second != band;
+      if (!starting && state != nullptr && state->isOn == 0) continue;
+      const bool needPower = starting && (state == nullptr || state->isOn != 1);
       const bool needSetpoint = state == nullptr || fabsf(state->setpoint - target) > 0.24f;
       const bool needMode = state == nullptr || state->mode != mode;
-      if (!needSetpoint && !needMode) continue;
+      if (!needPower && !needSetpoint && !needMode) {
+        g_bands[id] = band;
+        continue;
+      }
 
-      const devices::CommandResult result = devices::commandThermostat(id, true, target, mode, -1);
+      const devices::CommandResult result = devices::commandThermostat(id, true, target, mode, 1);
       if (result.ok) {
+        g_bands[id] = band;  // se non risponde si riprova al prossimo giro
         g_applied++;
       } else {
         log_w("Profilo termostato %s fallito: %s", id.c_str(), result.error.c_str());
@@ -154,6 +175,18 @@ void loop() {
   applySequenceSchedules(nowMinute, weekday, minuteStamp);
   applyThermostatProfiles(nowMinute, weekday);
   g_lastRunAt = now;
+}
+
+void commandLost(uint8_t address) {
+  for (const cfg::Board &board : cfg::config().boards) {
+    if (board.kind != "thermostat" || board.address != address) continue;
+    for (const cfg::Channel &channel : board.channels) {
+      const String id = cfg::entityId(board.id, channel.channel);
+      const devices::ThermostatState *state = devices::thermostatState(id);
+      // Acceso solo sulla carta: la fascia si riapplica. Se invece era uno spegnimento, no.
+      if (state != nullptr && state->isOn == 1) g_bands.erase(id);
+    }
+  }
 }
 
 uint32_t lastRunAt() { return g_lastRunAt; }

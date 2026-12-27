@@ -5,7 +5,7 @@
 1. Apri <https://filippobenozzi.github.io/sheltr-esp/> con **Chrome**, **Edge** o **Opera** su desktop
    (Web Serial non è disponibile su Safari, Firefox e browser mobili).
 2. Collega la T-ETH-Lite ESP32S3 al computer.
-3. Premi **Installa Sheltr ESP**, scegli la porta seriale e conferma.
+3. Premi **Installa Cerebro Lite**, scegli la porta seriale e conferma.
 4. Al termine la scheda si riavvia da sola: la pagina mostra anche il log seriale se lasci la porta aperta.
 
 La pagina scrive l'immagine completa (`bootloader` + tabella partizioni + applicazione) a offset `0x0`,
@@ -78,7 +78,7 @@ fatta a mano perché la T-ETH-Lite non ha il circuito di auto-reset a bordo.
 Da riga di comando:
 
 ```bash
-curl -F "firmware=@sheltr-esp-firmware.bin" http://sheltr.local/api/system/ota
+curl -F "firmware=@sheltr-esp-firmware.bin" http://cerebro.local/api/system/ota
 ```
 
 Con autenticazione attiva aggiungi `-H "Authorization: Bearer <token>"`.

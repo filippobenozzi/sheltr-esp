@@ -1,4 +1,4 @@
-# 04 · Protocollo Sheltr 1.6
+# 04 · Protocollo AlgoDomo 1.6
 
 Il firmware implementa il protocollo direttamente in C++ (`src/protocol.cpp`, `src/bus.cpp`,
 `src/devices.cpp`). Nessun componente esterno traduce i comandi: l'ESP32 parla con le schede.
@@ -69,7 +69,7 @@ maschera uscite indica se il relè sta chiamando calore/freddo.
 Per diagnosi (o per pilotare funzioni non ancora esposte) puoi inviare un frame arbitrario:
 
 ```bash
-curl -X POST http://sheltr.local/api/frame \
+curl -X POST http://cerebro.local/api/frame \
   -H 'Content-Type: application/json' \
   -d '{"hex":"49 01 40 00 00 00 00 00 00 00 00 00 00 46"}'
 ```
@@ -82,7 +82,7 @@ curl -X POST http://sheltr.local/api/frame \
 }
 ```
 
-La stessa funzione è disponibile in *Sistema → Diagnostica protocollo* e viene usata dal bridge Sheltr
+La stessa funzione è disponibile in *Sistema → Diagnostica protocollo* e viene usata dal bridge Cerebro
 Cloud per inoltrare verbatim i frame ricevuti dal portale.
 
 ## Formati payload

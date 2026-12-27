@@ -12,7 +12,8 @@ from pathlib import Path
 
 Import("env")  # noqa: F821  (fornito da PlatformIO)
 
-PROJECT_DIR = Path(env.subst("$PROJECT_DIR"))  # noqa: F821
+# La radice del repository si ricava dai sorgenti: i progetti in boards/ usano gli stessi.
+PROJECT_DIR = Path(env.subst("$PROJECT_SRC_DIR")).resolve().parent  # noqa: F821
 WEB_DIR = PROJECT_DIR / "web"
 OUT_FILE = PROJECT_DIR / "src" / "generated" / "web_assets.h"
 

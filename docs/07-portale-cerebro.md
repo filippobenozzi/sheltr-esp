@@ -1,6 +1,6 @@
-# 07 · Integrazione con Sheltr Cloud
+# 07 · Integrazione con Smart Domo Cerebro
 
-Il gateway si collega al portale [Sheltr Cloud](https://github.com/filippobenozzi/sheltr-cloud) con una
+Il gateway si collega al portale [Smart Domo Cerebro](https://github.com/filippobenozzi/sheltr-cloud) con una
 connessione TCP verso il suo gateway dispositivi (o attraverso un modulo USR DR154): pubblica la propria
 configurazione, riceve i frame del protocollo e restituisce le risposte delle schede.
 
@@ -11,7 +11,7 @@ profili orari continuano a funzionare.
 
 Niente codici, broker o credenziali da copiare:
 
-1. Sul gateway, *Configurazione → Sheltr Cloud*: scrivi l'**indirizzo del portale** (es.
+1. Sul gateway, *Configurazione → Smart Domo Cerebro*: scrivi l'**indirizzo del portale** (es.
    `cloud.miodominio.it`) e premi **Collega al portale**.
 2. Il gateway apre una connessione TCP verso il gateway dispositivi del portale (porta **7700**) e si
    presenta col suo identificativo hardware. La pagina mostra il **codice** del gateway, per esempio
@@ -33,7 +33,7 @@ scrive sulla seriale e il modulo porta quei byte, in TCP, allo stesso gateway de
 
 1. Nel modulo USR: la **configurazione unica** del portale (*Dispositivi → Configura dispositivo → USR
    DR154*, via USB), con la seriale a **9600 8N1** come qui (se ne cambi una, cambia anche l'altra). È la
-   stessa per tutti i moduli, che siano collegati alle schede o a uno Sheltr ESP.
+   stessa per tutti i moduli, che siano collegati alle schede o a un Cerebro Lite.
 2. Sul gateway: *Come raggiunge il portale* → **Modulo USR DR154**, poi **Collega al portale**.
 3. Nel portale il gateway compare fra i dispositivi in attesa con l'**IMEI del modulo**.
 
@@ -68,7 +68,7 @@ g++ -std=c++17 -O2 -I src test/link_codec_host_test.cpp src/link_codec.cpp -o /t
 
 > Il portale conferma ogni messaggio ricevuto (sotto-topic `ack`), anche il `ping` che il gateway manda
 > ogni minuto a linea ferma: è così che il gateway sa che il portale lo sente davvero (con il DR154 la
-> seriale da sola non dice se il modulo sia collegato). In *Sistema → Sheltr Cloud* trovi trame inviate/ricevute, errori CRC e quanto tempo fa è
+> seriale da sola non dice se il modulo sia collegato). In *Sistema → Smart Domo Cerebro* trovi trame inviate/ricevute, errori CRC e quanto tempo fa è
 > arrivata l'ultima risposta.
 
 ## Messaggi
@@ -146,7 +146,7 @@ interpreta. Serve a due cose:
 - **A ogni cambiamento locale** (comando dall'interfaccia, ingresso, sequenza, profilo
   orario) il portale viene avvisato subito, così aggiorna le card e, se il canale ha la
   notifica attiva, la invia. Gli invii ravvicinati vengono accorpati (minimo 3 secondi).
-- **Heartbeat periodico**, regolabile in *Sistema → Heartbeat Sheltr Cloud*
+- **Heartbeat periodico**, regolabile in *Sistema → Heartbeat Smart Domo Cerebro*
   (`cloud.heartbeatSec`, default 300 s, 0 = disattivato): il portale sa che il gateway
   è vivo anche quando non cambia nulla.
 
@@ -179,7 +179,7 @@ La regola e' una sola, cosi' non arrivano doppioni e non si resta scoperti:
 
 | Situazione | Chi manda la notifica |
 |---|---|
-| Gateway collegato a Sheltr Cloud | il portale (push, email, Telegram) |
+| Gateway collegato a Smart Domo Cerebro | il portale (push, email, Telegram) |
 | Portale non configurato o irraggiungibile, ma c'e' internet | il gateway, via email |
 | Nessuna connessione a internet | nessuno (il gateway continua comunque a funzionare in locale) |
 
@@ -213,7 +213,7 @@ g++ -std=c++17 -O2 -I src test/smtp_session_host_test.cpp src/smtp_session.cpp -
 
 ## Diagnostica
 
-- *Configurazione → Sheltr Cloud* mostra il codice del gateway e lo stato: non collegato, collegamento
+- *Configurazione → Smart Domo Cerebro* mostra il codice del gateway e lo stato: non collegato, collegamento
   in corso (con l'ultimo errore), in attesa di essere aggiunto, collegato alla casa, rifiutato.
 - *Sistema* riporta trame inviate e ricevute, errori CRC e da quanto tempo è arrivata l'ultima risposta
   del portale.

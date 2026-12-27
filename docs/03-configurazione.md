@@ -16,7 +16,7 @@ ripristino di fabbrica; le API lo ignorano se provi a cambiarlo. Il nome dell'im
 | Sezione | Contenuto |
 |---|---|
 | **Controllo** | preferiti e stanze; entrando in una stanza si vedono i suoi dispositivi e le sue sequenze |
-| **Configurazione** | dispositivo, schede e canali, sequencer, MQTT Home Assistant, Sheltr Cloud |
+| **Configurazione** | dispositivo, schede e canali, sequencer, MQTT Home Assistant, Smart Domo Cerebro |
 | **Sistema** *(protetta da password)* | stato, bus seriale, rete e WiFi, ora, sicurezza, diagnostica frame, OTA, manutenzione |
 
 ## Preferiti
@@ -26,7 +26,7 @@ sezione **Preferiti**, mostrata in cima al controllo prima delle stanze. Anche l
 messe tra i preferiti. Il flag è salvato nella configurazione, quindi vale per tutti i browser.
 
 ```bash
-curl -X POST http://sheltr.local/api/favorites \
+curl -X POST http://cerebro.local/api/favorites \
   -H 'Content-Type: application/json' \
   -d '{"id":"board-1-c1","favorite":true}'
 ```
@@ -45,7 +45,7 @@ Una **scheda** rappresenta un modulo fisico sul bus:
 | `channels[]` | nome e stanza di ogni canale, più l'eventuale profilo orario |
 
 Numero massimo di canali per tipo: **luci 8**, **tapparelle 4**, **dimmer 1**, **termostato 1** — gli
-stessi limiti del portale Sheltr Cloud.
+stessi limiti del portale Smart Domo Cerebro.
 
 L'id di un canale è sempre `<board.id>-c<channel>`: è la chiave usata da API, MQTT e Home Assistant.
 
@@ -75,16 +75,20 @@ Esempio:
 }
 ```
 
+Su Cerebro Remote le schede dei **dispositivi Zigbee** compaiono da sole con l'abbinamento: qui si scelgono
+nome, stanza, preferiti e profili; indirizzo e rimozione stanno nel pannello *Dispositivi Zigbee*
+(vedi [11 · Cerebro Remote](11-cerebro-remote.md#zigbee)).
+
 ## Stanze e colori
 
 La **stanza** è un campo libero del canale: l'interfaccia raggruppa i dispositivi per stanza e assegna a
-ognuna un colore della palette pastello (la stessa di Sheltr Cloud).
+ognuna un colore della palette pastello (la stessa di Smart Domo Cerebro).
 
 Il colore si cambia da *Configurazione → Colori stanze*: per ogni stanza compaiono i dieci campioni della
 palette e basta un clic per applicarlo (viene salvato subito, senza premere «Salva»). Da API:
 
 ```bash
-curl -X PUT http://sheltr.local/api/rooms/color \
+curl -X PUT http://cerebro.local/api/rooms/color \
   -H 'Content-Type: application/json' \
   -d '{"room":"Cucina","color":"#d4e5f7"}'
 ```
@@ -116,6 +120,11 @@ configurazione.
 
 Fuori da ogni fascia il termostato viene portato a **5 °C** (antigelo). Il motore controlla i profili ogni
 20 secondi e riapplica il valore solo se lo stato corrente diverge: nessun frame inutile sul bus.
+
+Quando una fascia **inizia** il termostato viene **riacceso**, anche se era stato spento; lo stesso succede quando
+finisce e si passa all'antigelo. Se lo si spegne durante una fascia resta spento fino al cambio successivo. Dopo un
+riavvio del gateway, o quando si modifica o si attiva il profilo, la fascia in corso vale come appena iniziata. Se un
+termostato a batteria non riceve l'accensione, il gateway riprova finché ci riesce.
 
 ## Sequencer
 
@@ -204,7 +213,7 @@ Lo stato *Sistema* riporta quanti comandi scenario sono arrivati e qual è stato
 
 ```bash
 # avvio manuale
-curl -X POST http://sheltr.local/api/sequences/buonanotte/run
+curl -X POST http://cerebro.local/api/sequences/buonanotte/run
 ```
 
 ## Ingressi digitali
@@ -224,7 +233,7 @@ Il default è contatto verso GND con pull-up interno: basta un pulsante tra il G
 L'avvio avviene sul fronte di chiusura, con antirimbalzo configurabile (60 ms di fabbrica).
 
 ```bash
-curl -X POST http://sheltr.local/api/inputs \
+curl -X POST http://cerebro.local/api/inputs \
   -H 'Content-Type: application/json' \
   -d '{"index":0,"name":"Pulsante ingresso","room":"Sala","favorite":true,"sequenceId":"buonanotte"}'
 ```
@@ -276,10 +285,10 @@ ripristino e console frame. Password di fabbrica **`Algo1962`**, modificabile in
 sicurezza*. Lo sblocco vale 30 minuti e protegge anche le API corrispondenti:
 
 ```bash
-TOKEN=$(curl -s -X POST http://sheltr.local/api/system/unlock \
+TOKEN=$(curl -s -X POST http://cerebro.local/api/system/unlock \
   -H 'Content-Type: application/json' -d '{"password":"Algo1962"}' | jq -r .token)
 
-curl -H "X-Sheltr-System: $TOKEN" http://sheltr.local/api/system
+curl -H "X-Sheltr-System: $TOKEN" http://cerebro.local/api/system
 ```
 
 Unica eccezione: quando il dispositivo è in **modalità hotspot**, `/api/wifi/scan` e `/api/wifi/connect`
@@ -303,7 +312,7 @@ inviando un valore nuovo.
 Da *Sistema → Backup configurazione*:
 
 - **Esporta JSON** scarica l'intera configurazione (schede, canali, stanze, preferiti, profili orari,
-  sequenze, MQTT, cloud, rete, bus) in un file `sheltr-<hostname>-<data>.json`. La spunta
+  sequenze, MQTT, cloud, rete, bus) in un file `cerebro-<hostname>-<data>.json`. La spunta
   **«Includi le password»** decide se scriverle in chiaro nel file: senza spunta vengono esportate come
   `********` e, in fase di ripristino, quelle già presenti sul dispositivo restano invariate.
 - **Importa JSON** carica un file e lo applica subito. L'UUID del dispositivo non viene sovrascritto,
@@ -313,15 +322,15 @@ Da riga di comando:
 
 ```bash
 # backup (le password sono oscurate)
-curl http://sheltr.local/api/config > sheltr-config.json
+curl http://cerebro.local/api/config > cerebro-config.json
 
 # backup completo (richiede la sezione Sistema sbloccata)
-curl -H "X-Sheltr-System: $TOKEN" 'http://sheltr.local/api/config?secrets=1' > sheltr-config.json
+curl -H "X-Sheltr-System: $TOKEN" 'http://cerebro.local/api/config?secrets=1' > cerebro-config.json
 
 # ripristino
-curl -X PUT http://sheltr.local/api/config \
+curl -X PUT http://cerebro.local/api/config \
   -H 'Content-Type: application/json' \
-  --data-binary @sheltr-config.json
+  --data-binary @cerebro-config.json
 ```
 
 Il ripristino di fabbrica (*Sistema → Manutenzione*) rigenera la configurazione predefinita mantenendo,

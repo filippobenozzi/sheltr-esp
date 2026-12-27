@@ -107,7 +107,7 @@ smtp::Config baseConfig() {
   config.username = "sheltr";
   config.password = "segreta";
   config.from = "gateway@casa.test";
-  config.fromName = "Sheltr ESP";
+  config.fromName = "Cerebro Lite";
   return config;
 }
 
@@ -155,7 +155,7 @@ int main() {
                                   "Luce 1 (Cucina): ACCESA", "Luce 1 (Cucina): ACCESA\r\n", error);
     const std::string &sent = transport.sent();
     check("invio riuscito", ok, error);
-    check("saluto EHLO", sent.find("EHLO sheltr\r\n") != std::string::npos);
+    check("saluto EHLO", sent.find("EHLO cerebro\r\n") != std::string::npos);
     check("autenticazione in base64", sent.find("AUTH LOGIN\r\n") != std::string::npos &&
                                           sent.find("c2hlbHRy\r\n") != std::string::npos);
     check("mittente nella busta", sent.find("MAIL FROM:<gateway@casa.test>\r\n") != std::string::npos);
@@ -167,7 +167,7 @@ int main() {
               sent.find("Content-Type: text/plain; charset=UTF-8") != std::string::npos &&
               sent.find("\r\n.\r\n") != std::string::npos);
     check("i destinatari non compaiono nelle intestazioni",
-          sent.find("To: Sheltr ESP <gateway@casa.test>") != std::string::npos &&
+          sent.find("To: Cerebro Lite <gateway@casa.test>") != std::string::npos &&
               sent.find("To: mario@casa.test") == std::string::npos);
     check("chiusura con QUIT", sent.find("QUIT\r\n") != std::string::npos);
   }
@@ -180,9 +180,9 @@ int main() {
     std::string error;
     const bool ok = smtp::deliver(transport, config, {"mario@casa.test"}, "prova", "corpo", error);
     const std::string &sent = transport.sent();
-    size_t first = sent.find("EHLO sheltr\r\n");
+    size_t first = sent.find("EHLO cerebro\r\n");
     size_t starttls = sent.find("STARTTLS\r\n");
-    size_t second = sent.find("EHLO sheltr\r\n", starttls);
+    size_t second = sent.find("EHLO cerebro\r\n", starttls);
     check("STARTTLS poi di nuovo EHLO",
           ok && transport.tlsRequested() && first != std::string::npos &&
               starttls != std::string::npos && second != std::string::npos && second > starttls,

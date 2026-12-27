@@ -1,5 +1,7 @@
 # 08 · Hardware e cablaggio
 
+Questa pagina riguarda **Cerebro Lite**; per Cerebro Remote vedi [11 · Cerebro Remote](11-cerebro-remote.md).
+
 ## Scheda
 
 **LilyGO T-ETH-Lite ESP32S3** — ESP32-S3-WROOM-1 (N16R8: 16 MB flash, 8 MB PSRAM OPI) con controller
@@ -24,7 +26,7 @@ Il firmware non usa la microSD: i pin restano liberi.
 I connettori P2/P3 espongono, tra gli altri, `IO1`, `IO2`, `IO3`, `IO8`, `IO15`, `IO16`, `IO17`, `IO18`,
 `IO21`, `IO38`, `IO39`, `IO40`, `IO41`, `IO45`, `IO46`, `IO47`, `IO48`.
 
-Default del firmware (modificabili da *Configurazione → Bus seriale*):
+Default del firmware (modificabili da *Sistema → Bus seriale*):
 
 | Segnale | GPIO | Note |
 |---|---|---|
@@ -35,7 +37,7 @@ Default del firmware (modificabili da *Configurazione → Bus seriale*):
 ## Collegamento TTL (bus diretto)
 
 ```
-ESP32-S3            Scheda Sheltr
+ESP32-S3            Scheda Cerebro
 GPIO17  ─────────►  RX
 GPIO18  ◄─────────  TX
 GND     ───────────  GND
@@ -92,7 +94,7 @@ Per scoprire quali indirizzi rispondono puoi usare la diagnostica frame:
 for ADDR in $(seq 1 8); do
   HEX=$(printf '49 %02X 40 00 00 00 00 00 00 00 00 00 00 46' "$ADDR")
   echo -n "indirizzo $ADDR: "
-  curl -s -X POST http://sheltr.local/api/frame \
+  curl -s -X POST http://cerebro.local/api/frame \
     -H 'Content-Type: application/json' -d "{\"hex\":\"$HEX\"}" | jq -r '.responseHex // .error'
 done
 ```

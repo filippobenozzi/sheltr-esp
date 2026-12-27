@@ -4,6 +4,7 @@
 
 #include "bus.h"
 #include "json_utils.h"
+#include "zigbee_link.h"
 
 namespace devices {
 
@@ -71,8 +72,11 @@ void applyPollToEntities(uint8_t address, const protocol::Poll &poll) {
       } else if (board.kind == "thermostat") {
         ThermostatState &state = g_thermostats[id];
         const int8_t nextActive = isThermostatActive(channel.channel, poll) ? 1 : 0;
-        const float nextSetpoint = poll.setpoint > 0 ? static_cast<float>(poll.setpoint)
-                                                     : state.setpoint;
+        float nextSetpoint = state.setpoint;
+        if (poll.setpoint > 0) {
+          nextSetpoint = poll.setpoint;
+          if (board.zigbee.length()) nextSetpoint += constrain(poll.spare, 0, 9) / 10.0f;
+        }
         if (state.isActive != nextActive || fabsf(state.setpoint - nextSetpoint) > 0.01f) {
           markActivity(id);
         }
@@ -98,10 +102,17 @@ SheltrBus::Result sendWithRetries(uint8_t address, uint8_t command, const uint8_
   SheltrBus::Result result;
   for (uint8_t attempt = 0; attempt < attempts; attempt++) {
     result = Bus.send(address, command, g, gLen, true, validator);
-    if (result.ok) return result;
+    if (result.ok || !result.retryable) return result;
     delay(120);
   }
   return result;
+}
+
+// Il comando non e' andato: la scheda si considera assente, salvo quando la risposta c'e'
+// stata ed e' un rifiuto (dispositivi Zigbee, che la presenza la segnalano da soli).
+void markFailed(uint8_t address, const SheltrBus::Result &result) {
+  if (result.retryable) g_boards[address].online = false;
+  touch();
 }
 
 bool resolveEntity(const String &entityId, const String &expectedKind, Entity &out, String &error) {
@@ -204,7 +215,7 @@ bool pollAddress(uint8_t address, String &error) {
   SheltrBus::Result result;
   for (uint8_t attempt = 0; attempt < attempts; attempt++) {
     result = Bus.poll(address);
-    if (result.ok && result.hasFrame) break;
+    if ((result.ok && result.hasFrame) || !result.retryable) break;
     delay(120);
   }
 
@@ -218,21 +229,62 @@ bool pollAddress(uint8_t address, String &error) {
     return false;
   }
 
-  protocol::Poll poll;
-  if (!protocol::decodePoll(result.frame, poll)) {
+  if (!applyPollFrame(result.frame)) {
     state.online = false;
     state.lastError = F("Frame di polling non decodificabile");
     error = state.lastError;
     touch();
     return false;
   }
+  return true;
+}
 
+bool applyPollFrame(const protocol::Frame &frame) {
+  protocol::Poll poll;
+  if (!protocol::decodePoll(frame, poll)) return false;
+  BoardState &state = g_boards[frame.address];
   state.online = true;
   state.hasPoll = true;
   state.poll = poll;
+  state.updatedAt = millis();
   state.lastError = "";
-  applyPollToEntities(address, poll);
+  applyPollToEntities(frame.address, poll);
   return true;
+}
+
+void setBoardOnline(uint8_t address, bool online, const String &error) {
+  if (address == 0) return;
+  BoardState &state = g_boards[address];
+  if (state.online == online && state.lastError == error) return;
+  state.online = online;
+  state.lastError = error;
+  touch();
+}
+
+void setThermostatSeason(uint8_t address, bool summer) {
+  const String mode = summer ? "summer" : "winter";
+  for (const cfg::Board &board : cfg::config().boards) {
+    if (board.address != address || board.kind != "thermostat") continue;
+    for (const cfg::Channel &channel : board.channels) {
+      ThermostatState &state = g_thermostats[cfg::entityId(board.id, channel.channel)];
+      if (state.mode == mode) continue;
+      state.mode = mode;
+      touch();
+    }
+  }
+}
+
+void setIdleSetpoint(uint8_t address, float setpoint) {
+  if (setpoint < 5.0f || setpoint > 30.0f) return;
+  for (const cfg::Board &board : cfg::config().boards) {
+    if (board.address != address || board.kind != "thermostat") continue;
+    for (const cfg::Channel &channel : board.channels) {
+      ThermostatState &state = g_thermostats[cfg::entityId(board.id, channel.channel)];
+      if (state.isOn == 1 || fabsf(state.setpoint - setpoint) < 0.01f) continue;
+      state.setpoint = setpoint;
+      touch();
+    }
+  }
 }
 
 void pollAll() {
@@ -343,8 +395,7 @@ CommandResult commandLight(const String &entityId, const String &action) {
   result.responseHex = busResult.responseHex;
   if (!busResult.ok) {
     result.error = busResult.error;
-    g_boards[entity.address].online = false;
-    touch();
+    markFailed(entity.address, busResult);
     return result;
   }
 
@@ -397,8 +448,7 @@ CommandResult commandDimmer(const String &entityId, const String &action, int le
   result.responseHex = busResult.responseHex;
   if (!busResult.ok) {
     result.error = busResult.error;
-    g_boards[entity.address].online = false;
-    touch();
+    markFailed(entity.address, busResult);
     return result;
   }
 
@@ -448,8 +498,7 @@ CommandResult commandShutter(const String &entityId, const String &action) {
   result.responseHex = busResult.responseHex;
   if (!busResult.ok) {
     result.error = busResult.error;
-    g_boards[entity.address].online = false;
-    touch();
+    markFailed(entity.address, busResult);
     return result;
   }
 
@@ -500,8 +549,7 @@ CommandResult commandThermostat(const String &entityId, bool hasSetpoint, float 
     result.responseHex = busResult.responseHex;
     if (!busResult.ok) {
       result.error = busResult.error;
-      g_boards[entity.address].online = false;
-      touch();
+      markFailed(entity.address, busResult);
       return result;
     }
     state.mode = summer ? "summer" : "winter";
@@ -525,8 +573,7 @@ CommandResult commandThermostat(const String &entityId, bool hasSetpoint, float 
     result.responseHex = busResult.responseHex;
     if (!busResult.ok) {
       result.error = busResult.error;
-      g_boards[entity.address].online = false;
-      touch();
+      markFailed(entity.address, busResult);
       return result;
     }
     state.isOn = powerOff ? 0 : 1;
@@ -552,16 +599,7 @@ CommandResult sendRawFrame(const uint8_t *frame) {
   result.error = busResult.error;
 
   if (busResult.ok && busResult.hasFrame) {
-    protocol::Poll poll;
-    if (protocol::decodePoll(busResult.frame, poll)) {
-      BoardState &state = g_boards[busResult.frame.address];
-      state.online = true;
-      state.hasPoll = true;
-      state.poll = poll;
-      state.updatedAt = millis();
-      state.lastError = "";
-      applyPollToEntities(busResult.frame.address, poll);
-    }
+    applyPollFrame(busResult.frame);
   }
   return result;
 }
@@ -682,6 +720,8 @@ void statusJson(JsonObject out, bool refresh, const std::vector<uint8_t> *refres
           item = thermostats.add<JsonObject>();
         }
         channelStateJson(entity, item);
+        if (zigbee::isProbe(board.zigbee)) item["readOnly"] = true;
+        if (zigbee::isHeatingOnly(board.zigbee)) item["heatingOnly"] = true;
         JsonObject profile = item["profile"].to<JsonObject>();
         profile["enabled"] = channel.profile.enabled;
         profile["entries"] = channel.profile.entries.size();
@@ -696,6 +736,7 @@ void statusJson(JsonObject out, bool refresh, const std::vector<uint8_t> *refres
     item["name"] = board.name;
     item["address"] = board.address;
     item["kind"] = board.kind;
+    if (board.zigbee.length()) item["zigbee"] = board.zigbee;
     item["online"] = boardOnline(board.address);
     const BoardState *state = boardState(board.address);
     if (state != nullptr && state->hasPoll) {

@@ -11,6 +11,7 @@
 #include "sequences.h"
 #include "settings.h"
 #include "cloud_link.h"
+#include "zigbee_link.h"
 
 namespace mqtt {
 
@@ -80,7 +81,7 @@ void deviceJson(const cfg::Board &board, JsonObject device) {
   JsonArray identifiers = device["identifiers"].to<JsonArray>();
   identifiers.add(String("sheltr_") + boardSlug(board));
   device["name"] = board.name;
-  device["manufacturer"] = "Sheltr";
+  device["manufacturer"] = "Smart Domo Cerebro";
   device["model"] = String("board-") + board.kind;
   device["sw_version"] = SHELTR_FW_VERSION;
   // Il gateway è il dispositivo padre logico di tutte le schede.
@@ -91,7 +92,7 @@ void bridgeDeviceJson(JsonObject device) {
   JsonArray identifiers = device["identifiers"].to<JsonArray>();
   identifiers.add(String("sheltr_") + cfg::slugify(cfg::config().device.id, "sheltr-esp"));
   device["name"] = cfg::config().device.name;
-  device["manufacturer"] = "Sheltr";
+  device["manufacturer"] = "Smart Domo Cerebro";
   device["model"] = SHELTR_BOARD_NAME;
   device["sw_version"] = SHELTR_FW_VERSION;
   device["configuration_url"] = String("http://") + cfg::config().network.hostname + ".local";
@@ -175,7 +176,7 @@ void publishDiscovery() {
         JsonArray modes = doc["modes"].to<JsonArray>();
         modes.add("off");
         modes.add("heat");
-        modes.add("cool");
+        if (!zigbee::isHeatingOnly(board.zigbee)) modes.add("cool");
         doc["min_temp"] = 5;
         doc["max_temp"] = 30;
         doc["temp_step"] = 0.5;
@@ -728,6 +729,10 @@ void connectLocal() {
 void begin() {
   g_nextLocalAttempt = millis() + 3000;
   cloudlink::begin(onLinkMessage);
+}
+
+void refreshDiscovery() {
+  if (g_local.connected()) publishDiscovery();
 }
 
 void reload() {

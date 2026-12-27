@@ -5,7 +5,7 @@
 
 // Due collegamenti indipendenti:
 //  - MQTT "locale": discovery Home Assistant + stati + comandi (rete di casa)
-//  - Sheltr Cloud: connessione al gateway del portale (TCP diretto o via DR154, vedi
+//  - Smart Domo Cerebro: connessione al gateway del portale (TCP diretto o via DR154, vedi
 //    cloud_link) con configurazione, frame del protocollo, stati, eventi e impostazioni
 namespace mqtt {
 
@@ -14,6 +14,8 @@ void loop();
 
 // Da chiamare dopo un cambio di configurazione: riavvia i client e ripubblica discovery/config.
 void reload();
+// Ripubblica la discovery di Home Assistant se il broker e' collegato (se no lo fa il collegamento).
+void refreshDiscovery();
 
 // Forza la pubblicazione degli stati (usata dopo i comandi dalla UI).
 void publishStates();

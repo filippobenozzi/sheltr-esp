@@ -5,8 +5,11 @@
 #include <WiFi.h>
 #include <uri/UriBraces.h>
 
+#include "board_io.h"
+#include "board_pins.h"
 #include "bus.h"
 #include "devices.h"
+#include "display.h"
 #include "generated/web_assets.h"
 #include "inputs.h"
 #include "json_utils.h"
@@ -19,6 +22,7 @@
 #include "sequences.h"
 #include "settings.h"
 #include "updater.h"
+#include "zigbee_link.h"
 
 namespace webserver {
 
@@ -455,10 +459,12 @@ void handlePutConfig() {
   const cfg::NetworkCfg before = cfg::config().network;
 
   String error;
-  if (!cfg::applyJson(body.as<JsonObjectConst>(), error)) {
+  if (!zigbee::checkBoards(body.as<JsonObjectConst>(), error) ||
+      !cfg::applyJson(body.as<JsonObjectConst>(), error)) {
     sendError(400, error);
     return;
   }
+  zigbee::configChanged();
   if (!cfg::save()) {
     sendError(500, F("Salvataggio configurazione fallito"));
     return;
@@ -479,7 +485,7 @@ void handlePutConfig() {
   sendJson(200, doc);
 }
 
-// Collegamento al portale Sheltr Cloud: basta l'indirizzo (o il modulo DR154).
+// Collegamento al portale Smart Domo Cerebro: basta l'indirizzo (o il modulo DR154).
 // Il gateway si presenta al portale e compare fra i dispositivi in attesa; da li'
 // l'installatore lo aggiunge a una casa. Nessun codice, nessuna credenziale.
 void handleCloudConnect() {
@@ -520,7 +526,7 @@ void handleCloudConnect() {
   sendJson(200, out);
 }
 
-// Stato del collegamento col portale (per la sezione Sheltr Cloud dell'interfaccia).
+// Stato del collegamento col portale (per la sezione del portale dell'interfaccia).
 void handleCloudStatus() {
   if (!requireAuth()) return;
   JsonDocument status(&SpiRamAllocator::instance());
@@ -817,6 +823,11 @@ void systemJson(JsonObject out) {
   rtc::statusJson(out["rtc"].to<JsonObject>());
   updater::statusJson(out["update"].to<JsonObject>());
   inputs::statusJson(out["inputs"].to<JsonArray>());
+  JsonObject hardware = out["hardware"].to<JsonObject>();
+  board_io::statusJson(hardware);
+#if SHELTR_HAS_DISPLAY
+  hardware["display"] = display::present();
+#endif
   out["bus"]["triggerCount"] = Bus.triggerCount();
   out["bus"]["lastTrigger"] = Bus.lastTrigger();
 }
@@ -841,7 +852,7 @@ void handleEmailTest() {
   String error;
   const String body_text = String(F("Notifica di prova da ")) + cfg::config().device.name +
                            F("\r\n\r\nSe leggi questo messaggio, il server di posta e' configurato bene.");
-  if (!mailer::sendNow(F("Sheltr ESP - prova invio"), body_text, to, error)) {
+  if (!mailer::sendNow(F(SHELTR_PRODUCT_NAME " - prova invio"), body_text, to, error)) {
     sendError(502, String(F("Invio non riuscito: ")) + error);
     return;
   }
@@ -887,7 +898,9 @@ void handleMeta() {
   doc["name"] = cfg::config().device.name;
   doc["firmware"] = SHELTR_FW_VERSION;
   doc["release"] = updater::installedRelease();
+  doc["product"] = SHELTR_PRODUCT_NAME;
   doc["board"] = SHELTR_BOARD_NAME;
+  doc["firmwareAsset"] = SHELTR_FW_ASSET;
   doc["deviceType"] = "sheltr_esp";
   doc["protocolVersion"] = "1.6";
   doc["authRequired"] = cfg::config().auth.enabled;
@@ -898,6 +911,11 @@ void handleMeta() {
   doc["hostname"] = cfg::config().network.hostname + ".local";
   doc["boardsConfigured"] = static_cast<uint32_t>(cfg::config().boards.size());
   doc["filesystem"] = cfg::filesystemMounted();
+  // Dotazione della scheda: l'interfaccia mostra solo le sezioni che servono.
+  JsonObject features = doc["features"].to<JsonObject>();
+  features["ethernet"] = static_cast<bool>(SHELTR_HAS_ETHERNET);
+  features["usrLink"] = static_cast<bool>(SHELTR_HAS_USR_LINK);
+  features["zigbee"] = static_cast<bool>(SHELTR_HAS_ZIGBEE);
 
   // Riepilogo rete per l'intestazione: la pagina Sistema è protetta da password,
   // ma l'indicatore di connessione deve restare visibile.
@@ -1093,7 +1111,66 @@ void handleOtaFinish() {
   g_restartAt = millis() + 800;
 }
 
-// ------------------------------------------- alias compatibili Sheltr Cloud
+// ----------------------------------------------------------- dispositivi Zigbee
+
+void handleZigbeeStatus() {
+  if (!requireAuth()) return;
+  JsonDocument doc(&SpiRamAllocator::instance());
+  doc["ok"] = true;
+  zigbee::statusJson(doc["zigbee"].to<JsonObject>());
+  sendJson(200, doc);
+}
+
+void sendZigbeeResult(bool ok, const String &error) {
+  if (!ok) {
+    sendError(409, error);
+    return;
+  }
+  handleZigbeeStatus();
+}
+
+void handleZigbeePair() {
+  if (!requireAuth()) return;
+  JsonDocument body(&SpiRamAllocator::instance());
+  if (!readBody(body)) return;
+  const int seconds = body["seconds"].is<int>() ? body["seconds"].as<int>() : 180;
+  String error;
+  sendZigbeeResult(zigbee::pair(static_cast<uint16_t>(constrain(seconds, 0, 600)), error), error);
+}
+
+void handleZigbeeDevice() {
+  if (!requireAuth()) return;
+  JsonDocument body(&SpiRamAllocator::instance());
+  if (!readBody(body)) return;
+  String error;
+  sendZigbeeResult(
+      zigbee::configure(bodyString(body, "ieee"), body.as<JsonObjectConst>(), error), error);
+}
+
+void handleZigbeeRetry() {
+  if (!requireAuth()) return;
+  JsonDocument body(&SpiRamAllocator::instance());
+  if (!readBody(body)) return;
+  String error;
+  sendZigbeeResult(zigbee::retry(bodyString(body, "ieee"), error), error);
+}
+
+void handleZigbeeRemove() {
+  if (!requireAuth()) return;
+  JsonDocument body(&SpiRamAllocator::instance());
+  if (!readBody(body)) return;
+  String error;
+  sendZigbeeResult(zigbee::remove(bodyString(body, "ieee"), error), error);
+}
+
+// Rifare la rete scollega tutti i dispositivi: serve la password della sezione Sistema.
+void handleZigbeeReset() {
+  if (!requireSystem()) return;
+  String error;
+  sendZigbeeResult(zigbee::reset(error), error);
+}
+
+// ------------------------------------------- alias compatibili con il portale
 
 void handleInstances() {
   if (!requireAuth()) return;
@@ -1180,6 +1257,13 @@ void registerRoutes() {
   g_server.on("/api/system/update/check", HTTP_POST, handleUpdateCheck);
   g_server.on("/api/system/update/install", HTTP_POST, handleUpdateInstall);
 
+  g_server.on("/api/zigbee", HTTP_GET, handleZigbeeStatus);
+  g_server.on("/api/zigbee/pair", HTTP_POST, handleZigbeePair);
+  g_server.on("/api/zigbee/device", HTTP_POST, handleZigbeeDevice);
+  g_server.on("/api/zigbee/retry", HTTP_POST, handleZigbeeRetry);
+  g_server.on("/api/zigbee/remove", HTTP_POST, handleZigbeeRemove);
+  g_server.on("/api/zigbee/reset", HTTP_POST, handleZigbeeReset);
+
   g_server.on("/api/sequences", HTTP_GET, handleSequences);
   g_server.on("/api/sequences/run", HTTP_POST, handleSequenceRun);
   g_server.on("/api/sequences/stop", HTTP_POST, handleSequenceStop);
@@ -1192,7 +1276,7 @@ void registerRoutes() {
   g_server.on("/api/auth/login", HTTP_POST, handleLogin);
   g_server.on("/api/auth/logout", HTTP_POST, handleLogout);
 
-  // Compatibilità con il portale Sheltr Cloud e con l'integrazione Home Assistant:
+  // Compatibilità con il portale Smart Domo Cerebro e con l'integrazione Home Assistant:
   // le stesse rotte `/api/instances/<id>/...` rispondono sul dispositivo locale.
   g_server.on("/api/instances", HTTP_GET, handleInstances);
   g_server.on(UriBraces("/api/instances/{}"), HTTP_GET, handleInstanceMeta);

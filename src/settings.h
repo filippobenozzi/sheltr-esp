@@ -6,9 +6,11 @@
 #include <map>
 #include <vector>
 
+#include "board_pins.h"
+
 namespace cfg {
 
-// Palette pastello delle stanze: stessi valori del portale Sheltr Cloud.
+// Palette pastello delle stanze: stessi valori del portale.
 extern const char *ROOM_PALETTE[10];
 constexpr size_t ROOM_PALETTE_SIZE = 10;
 
@@ -87,18 +89,21 @@ struct Board {
   uint8_t address = 1;
   uint8_t channelStart = 1;
   uint8_t channelEnd = 8;
+  // Dispositivo Zigbee rappresentato da questa scheda (indirizzo IEEE, 16 cifre
+  // esadecimali). Vuoto = scheda vera, collegata al bus.
+  String zigbee;
   std::vector<Channel> channels;
 };
 
 struct DeviceCfg {
   String id;  // UUID generato al primo avvio, non modificabile
-  String name = "Sheltr ESP";
+  String name = SHELTR_PRODUCT_NAME;
 };
 
 struct AuthCfg {
   bool enabled = false;
   String username = "admin";
-  String password = "sheltr";
+  String password = "cerebro";
   // Password della sezione Sistema (bus, rete, OTA, manutenzione): sempre richiesta.
   String systemPassword = "Algo1962";
 };
@@ -114,13 +119,13 @@ struct BusCfg {
 };
 
 struct NetworkCfg {
-  String hostname = "sheltr";
+  String hostname = "cerebro";
   String wifiSsid;
   String wifiPassword;
-  String apSsid;  // vuoto = Sheltr-<mac>
-  String apPassword = "sheltr1234";
+  String apSsid;  // vuoto = Cerebro-<mac>
+  String apPassword = "cerebro1234";
   bool apFallback = true;
-  bool ethEnabled = true;
+  bool ethEnabled = SHELTR_HAS_ETHERNET;
   bool dhcp = true;
   String ip;
   String gateway;
@@ -137,9 +142,9 @@ struct NtpCfg {
 
 // Orologio hardware DS3231 su I2C: tiene l'ora anche senza rete.
 struct RtcCfg {
-  bool enabled = false;
-  int8_t sda = 15;
-  int8_t scl = 16;
+  bool enabled = SHELTR_RTC_ENABLED_DEFAULT;
+  int8_t sda = SHELTR_RTC_SDA_DEFAULT;
+  int8_t scl = SHELTR_RTC_SCL_DEFAULT;
   uint8_t address = 0x68;
 };
 
@@ -157,7 +162,7 @@ struct MqttCfg {
   String username;
   String password;
   String clientId;
-  String baseTopic = "sheltr";
+  String baseTopic = "cerebro";
   bool discovery = true;
   String discoveryPrefix = "homeassistant";
   bool retain = true;
@@ -193,7 +198,7 @@ struct CloudCfg {
   // e' "in attesa". La chiave la consegna il portale una volta sola e la si presenta
   // a ogni connessione: nessuno si puo' spacciare per questo gateway conoscendone il MAC.
   String instanceId;
-  String instanceName = "Sheltr ESP";
+  String instanceName = SHELTR_PRODUCT_NAME;
   String key;
   String payloadFormat = "frame_hex_space_crlf";
   // Ultima revisione di impostazioni (preferiti/profili) applicata dal cloud: evita
@@ -205,7 +210,7 @@ struct CloudCfg {
 };
 
 // Notifiche via email mandate dal gateway stesso. Servono quando non c'e' il
-// portale: se il gateway e' collegato a Sheltr Cloud le notifiche le manda lui
+// portale: se il gateway e' collegato al portale le notifiche le manda lui
 // (conosce gli indirizzi di tutti gli utenti), altrimenti — se c'e' internet — le
 // manda il gateway a questi indirizzi.
 struct EmailCfg {
@@ -219,7 +224,7 @@ struct EmailCfg {
   String username;
   String password;
   String from;
-  String fromName = "Sheltr ESP";
+  String fromName = SHELTR_PRODUCT_NAME;
   String recipients;  // uno o piu' indirizzi separati da virgola
 };
 
@@ -276,6 +281,9 @@ void setRoomColor(const String &room, const String &color);
 
 Board *findBoard(const String &boardId);
 Board *findBoardByAddress(uint8_t address);
+Board *findBoardByZigbee(const String &ieee);
+// true se a quell'indirizzo risponde un dispositivo Zigbee, non una scheda sul bus.
+bool isZigbeeAddress(uint8_t address);
 Channel *findChannel(const String &entityId, Board **boardOut);
 Sequence *findSequence(const String &sequenceId);
 Sequence *findSequenceByBusTrigger(uint16_t trigger);
