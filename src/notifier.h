@@ -14,6 +14,11 @@ namespace notifier {
 void begin();
 void loop();
 
+// Qualcosa da dire subito: `event` e' il messaggio per il portale, `text` quello per l'email.
+// Se in quel momento non c'e' ne' il portale ne' internet resta in coda e parte al ritorno.
+// `kind` serve solo a riconoscere gli avvisi superati (corrente mancata e gia' tornata).
+void raise(const char *kind, const String &event, const String &text);
+
 // Scatto di un ingresso: lo segnala inputs.cpp.
 void inputTriggered(size_t index);
 

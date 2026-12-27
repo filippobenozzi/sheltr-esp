@@ -79,9 +79,8 @@ bool extractAny(const uint8_t *data, size_t len, uint8_t *out);
 
 String toHex(const uint8_t *raw, bool compact = false);
 
-// Applica il formato payload usato da Smart Domo Cerebro
-// (frame_hex_space, frame_hex_compact, frame_hex_space_crlf, frame_hex_compact_crlf).
-String formatPayload(const uint8_t *raw, const String &payloadFormat);
+// Trama come la vuole il portale: esadecimale con gli spazi e fine riga (frame_hex_space_crlf).
+String formatPayload(const uint8_t *raw);
 
 bool decodePoll(const Frame &frame, Poll &poll);
 

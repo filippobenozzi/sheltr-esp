@@ -17,6 +17,8 @@
 #include "mqtt_bridge.h"
 #include "mailer.h"
 #include "net_manager.h"
+#include "panel.h"
+#include "power.h"
 #include "rtc.h"
 #include "schedules.h"
 #include "sequences.h"
@@ -206,12 +208,72 @@ String bodyString(JsonDocument &doc, const char *key, const String &fallback = S
   return fallback;
 }
 
-void applyRuntimeConfig() {
-  const cfg::BusCfg &bus = cfg::config().bus;
-  Bus.reconfigure(bus.rx, bus.tx, bus.de, bus.baud, bus.timeoutMs);
-  rtc::reconfigure();
+// Somma di controllo di cio' che ci si scrive: per capire se una parte della configurazione e'
+// cambiata senza tenerne in memoria due copie.
+class HashPrint : public Print {
+ public:
+  size_t write(uint8_t value) override {
+    hash_ = (hash_ ^ value) * 16777619UL;  // FNV-1a
+    return 1;
+  }
+  uint32_t value() const { return hash_; }
+
+ private:
+  uint32_t hash_ = 2166136261UL;
+};
+
+// Le parti della configurazione che, cambiando, chiedono di rifare qualcosa.
+struct Fingerprint {
+  uint32_t network = 0;
+  uint32_t bus = 0;
+  uint32_t rtc = 0;
+  uint32_t mqtt = 0;
+  uint32_t cloud = 0;
+  uint32_t boards = 0;
+  uint32_t portal = 0;
+};
+
+Fingerprint fingerprint() {
+  JsonDocument doc(&SpiRamAllocator::instance());
+  JsonObject root = doc.to<JsonObject>();
+  cfg::toJson(root, true);
+  root["network"].remove("wifiSsid");  // il WiFi si applica da se'
+  root["network"].remove("wifiPassword");
+  root["cloud"].remove("settingsRevision");
+  const auto hash = [&root](std::initializer_list<const char *> sections) {
+    HashPrint out;
+    for (const char *section : sections) serializeJson(root[section], out);
+    return out.value();
+  };
+  Fingerprint print;
+  print.network = hash({"network", "ntp"});
+  print.bus = hash({"bus"});
+  print.rtc = hash({"rtc"});
+  print.mqtt = hash({"mqtt"});
+  print.cloud = hash({"cloud"});
+  print.boards = hash({"device", "boards", "sequences"});
+  // Quello che il portale rispecchia: attraverso un DR154 rimandarlo costa traffico della SIM.
+  print.portal = hash({"device", "boards", "sequences", "inputs", "roomColors", "display", "power"});
+  return print;
+}
+
+// Applica la configurazione nuova toccando solo cio' che e' cambiato: salvare il nome di un
+// ingresso non deve far cadere il collegamento col portale.
+// Ritorna true se serve un riavvio (impostazioni di rete).
+bool applyRuntimeConfig(const Fingerprint &before) {
+  const Fingerprint after = fingerprint();
+  if (after.bus != before.bus) {
+    const cfg::BusCfg &bus = cfg::config().bus;
+    Bus.reconfigure(bus.rx, bus.tx, bus.de, bus.baud, bus.timeoutMs);
+  }
+  if (after.rtc != before.rtc) rtc::reconfigure();
   inputs::reconfigure();
-  mqtt::reload();
+  panel::reconfigure();
+  if (after.mqtt != before.mqtt) mqtt::reloadLocal();
+  else if (after.boards != before.boards) mqtt::refreshDiscovery();
+  if (after.cloud != before.cloud) mqtt::reloadCloud();
+  else if (after.portal != before.portal) mqtt::publishConfig();
+  return after.network != before.network;
 }
 
 // ---------------------------------------------------------------- pagine web
@@ -455,8 +517,7 @@ void handlePutConfig() {
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
 
-  // Le impostazioni di rete si applicano solo al riavvio: lo segnaliamo all'interfaccia.
-  const cfg::NetworkCfg before = cfg::config().network;
+  const Fingerprint before = fingerprint();
 
   String error;
   if (!zigbee::checkBoards(body.as<JsonObjectConst>(), error) ||
@@ -469,14 +530,8 @@ void handlePutConfig() {
     sendError(500, F("Salvataggio configurazione fallito"));
     return;
   }
-  applyRuntimeConfig();
-
-  const cfg::NetworkCfg &after = cfg::config().network;
-  const bool restartRequired = before.hostname != after.hostname ||
-                               before.ethEnabled != after.ethEnabled ||
-                               before.dhcp != after.dhcp || before.ip != after.ip ||
-                               before.gateway != after.gateway || before.subnet != after.subnet ||
-                               before.dns1 != after.dns1 || before.dns2 != after.dns2;
+  // Le impostazioni di rete si applicano solo al riavvio: lo segnaliamo all'interfaccia.
+  const bool restartRequired = applyRuntimeConfig(before);
 
   JsonDocument doc(&SpiRamAllocator::instance());
   doc["ok"] = true;
@@ -498,7 +553,7 @@ void handleCloudConnect() {
   cloud.transport = transport == "usr" ? cfg::CloudTransport::Usr : cfg::CloudTransport::Tcp;
   if (cloud.transport == cfg::CloudTransport::Tcp) {
     String host;
-    uint16_t port = cloud.port;
+    uint16_t port = 7700;  // quella di sempre, se nell'indirizzo non ce n'e' un'altra
     cfg::parsePortalAddress(bodyString(body, "host", cloud.host), host, port);
     if (!host.length()) {
       sendError(400, F("Scrivi l'indirizzo del portale"));
@@ -507,7 +562,7 @@ void handleCloudConnect() {
     cloud.host = host;
     cloud.port = body["port"].is<int>() ? static_cast<uint16_t>(constrain(body["port"].as<int>(), 1, 65535)) : port;
   }
-  if (body["usr"].is<JsonObject>()) {
+  if (!SHELTR_USR_ON_BUS && body["usr"].is<JsonObject>()) {
     JsonObject usr = body["usr"].as<JsonObject>();
     if (usr["tx"].is<int>()) cloud.usr.tx = static_cast<int8_t>(constrain(usr["tx"].as<int>(), -1, 48));
     if (usr["rx"].is<int>()) cloud.usr.rx = static_cast<int8_t>(constrain(usr["rx"].as<int>(), -1, 48));
@@ -519,7 +574,7 @@ void handleCloudConnect() {
     sendError(500, F("Salvataggio configurazione fallito"));
     return;
   }
-  mqtt::reload();
+  mqtt::reloadCloud();
   JsonDocument out(&SpiRamAllocator::instance());
   out["ok"] = true;
   out["code"] = cfg::deviceCode();
@@ -544,7 +599,7 @@ void handleCloudDisconnect() {
     sendError(500, F("Salvataggio configurazione fallito"));
     return;
   }
-  mqtt::reload();
+  mqtt::reloadCloud();
   JsonDocument out(&SpiRamAllocator::instance());
   out["ok"] = true;
   sendJson(200, out);
@@ -914,8 +969,15 @@ void handleMeta() {
   // Dotazione della scheda: l'interfaccia mostra solo le sezioni che servono.
   JsonObject features = doc["features"].to<JsonObject>();
   features["ethernet"] = static_cast<bool>(SHELTR_HAS_ETHERNET);
-  features["usrLink"] = static_cast<bool>(SHELTR_HAS_USR_LINK);
   features["zigbee"] = static_cast<bool>(SHELTR_HAS_ZIGBEE);
+  features["display"] = static_cast<bool>(SHELTR_HAS_DISPLAY);
+  features["power"] = power::available();
+  // Collegamenti sullo stampato: niente pin da mostrare, e il DR154 sta sul bus delle schede.
+  features["fixedPins"] = static_cast<bool>(SHELTR_FIXED_PINS);
+  features["moduleOnBus"] = static_cast<bool>(SHELTR_USR_ON_BUS);
+
+  doc["theme"] = cfg::config().ui.theme;
+  if (power::available()) power::statusJson(doc["power"].to<JsonObject>());
 
   // Riepilogo rete per l'intestazione: la pagina Sistema è protetta da password,
   // ma l'indicatore di connessione deve restare visibile.

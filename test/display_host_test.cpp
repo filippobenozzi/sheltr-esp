@@ -105,6 +105,44 @@ int main(int argc, char **argv) {
   draw(offline, other);
   check("nome lungo: scorre a pezzi", memcmp(canvas.pages[1], other.pages[1], WIDTH) != 0);
 
+  View thermostat = view;
+  thermostat.pairingLeft = 0;
+  thermostat.battery = false;
+  thermostat.thermostat = true;
+  thermostat.name = "Soggiorno";
+  thermostat.hasRoom = true;
+  thermostat.room = 21.3f;
+  thermostat.setpoint = 20.5f;
+  thermostat.running = true;
+  draw(thermostat, canvas);
+  save(folder, "6-termostato", canvas);
+  bool drawn = true;
+  for (size_t page : {0, 1, 2, 3, 4, 5, 6, 7}) drawn = drawn && !pageEmpty(canvas, page);
+  check("termostato: temperatura, setpoint e stato", drawn);
+  thermostat.name = "Termostato camera da letto";
+  thermostat.room = -8.6f;
+  thermostat.pending = true;
+  thermostat.setpoint = 23;
+  thermostat.battery = true;
+  draw(thermostat, canvas);
+  save(folder, "7-termostato-regolazione", canvas);
+  thermostat.pending = false;
+  thermostat.on = false;
+  thermostat.room = 17.8f;
+  draw(thermostat, canvas);
+  save(folder, "8-termostato-spento", canvas);
+  thermostat.on = true;
+  thermostat.hasRoom = false;
+  thermostat.reachable = false;
+  draw(thermostat, canvas);
+  save(folder, "9-termostato-scollegato", canvas);
+  thermostat.pairingLeft = 100;
+  draw(thermostat, canvas);
+  view.pairingLeft = 100;
+  view.battery = true;
+  draw(view, other);
+  check("durante il pairing vince la schermata Zigbee", memcmp(&canvas, &other, sizeof(canvas)) == 0);
+
   check("accenti", plain("Perché Ü €") == "Perche U ?");
 
   // Testi impossibili: non si deve scrivere fuori dallo schermo.
@@ -121,8 +159,13 @@ int main(int argc, char **argv) {
   wild.lastJoined = "\xC3";
   wild.hasTemperature = true;
   wild.temperature = -12345.6f;
-  for (unsigned tick = 0; tick < 40; tick++) {
+  wild.name = std::string(300, '\xC3');
+  wild.hasRoom = true;
+  for (unsigned tick = 0; tick < 80; tick++) {
     wild.tick = tick;
+    wild.thermostat = tick >= 40;
+    wild.room = tick % 3 ? 99.9f : -99.9f;
+    wild.setpoint = tick % 2 ? 1e30f : -1e30f;
     wild.hotspot = tick % 2;
     if (tick > 20) wild.pairingLeft = 0;
     draw(wild, canvas);

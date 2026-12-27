@@ -25,7 +25,9 @@ void SheltrBus::reconfigure(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t b
   timeoutMs_ = timeoutMs;
 
   serial_->end();
-  serial_->setRxBufferSize(512);  // solo a seriale chiusa
+  // Col DR154 sulla stessa linea un messaggio del portale puo' arrivare mentre il loop e'
+  // occupato: 2 KB sono due secondi di traffico. (Si imposta solo a seriale chiusa.)
+  serial_->setRxBufferSize(2048);
   serial_->begin(baud_, SERIAL_8N1, rxPin_, txPin_);
 #if SHELTR_BUS_ECHO
   if (rxPin_ >= 0) gpio_pullup_en(static_cast<gpio_num_t>(rxPin_));  // riposo stabile
@@ -40,13 +42,57 @@ void SheltrBus::reconfigure(int8_t rxPin, int8_t txPin, int8_t dePin, uint32_t b
         timeoutMs_);
 }
 
-// Scrive un frame e lascia il ricevitore pulito.
-void SheltrBus::write(const uint8_t *raw) {
+void SheltrBus::onLink(LinkHandler handler) { link_ = handler; }
+
+void SheltrBus::pump() {
+  uint8_t chunk[64];
+  while (serial_->available() > 0) {
+    const size_t wanted = min(sizeof(chunk), static_cast<size_t>(serial_->available()));
+    const size_t got = serial_->readBytes(chunk, wanted);
+    if (got == 0) break;
+    const uint32_t now = millis();
+    lastRxAt_ = now;
+    if (link_ == nullptr) {
+      splitter_.bus().append(reinterpret_cast<const char *>(chunk), got);
+      continue;
+    }
+    for (size_t i = 0; i < got; i++) splitter_.feed(chunk[i], now);
+  }
+  std::string &link = splitter_.link();
+  if (!link.empty()) {
+    const LinkHandler handler = link_;
+    if (handler != nullptr) handler(reinterpret_cast<const uint8_t *>(link.data()), link.length());
+    link.clear();
+  }
+}
+
+int SheltrBus::read() {
+  if (splitter_.bus().empty()) pump();
+  if (splitter_.bus().empty()) return -1;
+  const uint8_t value = static_cast<uint8_t>(splitter_.bus()[0]);
+  splitter_.bus().erase(0, 1);
+  return value;
+}
+
+// Byte arrivati a bus fermo: potrebbero essere un comando di scenario mandato proprio
+// mentre stavamo per parlare. Li guarda listen(), non si buttano.
+void SheltrBus::keepForListen() {
+  for (int value = read(); value >= 0; value = read()) {
+    if (listenUsed_ >= sizeof(listenBuffer_)) {
+      memmove(listenBuffer_, listenBuffer_ + 16, listenUsed_ - 16);
+      listenUsed_ -= 16;
+    }
+    listenBuffer_[listenUsed_++] = static_cast<uint8_t>(value);
+    listenLastByteAt_ = millis();
+  }
+}
+
+bool SheltrBus::write(const uint8_t *data, size_t length) {
   if (dePin_ >= 0) {
     digitalWrite(dePin_, HIGH);  // abilita il driver RS485 in trasmissione
     delayMicroseconds(50);
   }
-  serial_->write(raw, protocol::FRAME_LEN);
+  serial_->write(data, length);
   serial_->flush();
   if (dePin_ >= 0) {
     delayMicroseconds(50);
@@ -56,17 +102,52 @@ void SheltrBus::write(const uint8_t *raw) {
   // Il transceiver rimanda indietro quello che trasmettiamo. Le schede confermano un
   // comando ripetendolo: senza scartarla, l'eco sembrerebbe una conferma anche a bus
   // scollegato. Si tolgono solo i nostri byte, mai l'inizio di una risposta.
-  const uint32_t startedAt = millis();
-  for (size_t i = 0; i < protocol::FRAME_LEN && millis() - startedAt < 5;) {
+  uint32_t lastByteAt = millis();
+  for (size_t i = 0; i < length && millis() - lastByteAt < 5;) {
     if (serial_->available() == 0) {
       delayMicroseconds(200);
       continue;
     }
-    if (serial_->peek() != raw[i]) break;
+    if (serial_->peek() != data[i]) return false;
     serial_->read();
+    lastByteAt = millis();
     i++;
   }
 #endif
+  return true;
+}
+
+bool SheltrBus::sendLink(const char *frame, size_t length) {
+  if (serial_ == nullptr) return true;
+  // Linea libera: nessuno sta parlando e chi ha appena parlato ha finito. L'attesa a caso
+  // evita di ripartire sempre insieme al modulo. Fra un tentativo e l'altro il bus si
+  // lascia alle schede: un comando non deve aspettare la configurazione.
+  const uint32_t startedAt = millis();
+  const uint32_t quietMs = 8 + esp_random() % 24;
+  while (true) {
+    if (mutex_ != nullptr) xSemaphoreTake(mutex_, portMAX_DELAY);
+    pump();
+    const uint32_t now = millis();
+    const bool busy = now - lastRxAt_ < quietMs || splitter_.receiving(now);
+    if (!busy || now - startedAt > 3000) break;
+    if (mutex_ != nullptr) xSemaphoreGive(mutex_);
+    delay(4);
+  }
+  const bool clean = write(reinterpret_cast<const uint8_t *>(frame), length);
+  if (!clean) {
+    // Due trasmissioni insieme: quello che c'e' in ricezione non e' di nessuno.
+    uint32_t quietSince = millis();
+    while (millis() - quietSince < 6 && millis() - startedAt < 4000) {
+      if (serial_->available() > 0) {
+        serial_->read();
+        quietSince = millis();
+      } else {
+        delay(1);
+      }
+    }
+  }
+  if (mutex_ != nullptr) xSemaphoreGive(mutex_);
+  return clean;
 }
 
 SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Validator validator) {
@@ -93,10 +174,8 @@ SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Val
 
   if (mutex_ != nullptr) xSemaphoreTake(mutex_, portMAX_DELAY);
 
-  // Scarta eventuali byte rimasti da transazioni precedenti.
-  while (serial_->available()) serial_->read();
-
-  write(raw);
+  keepForListen();
+  write(raw, protocol::FRAME_LEN);
   sent_++;
 
   if (!waitResponse) {
@@ -113,9 +192,7 @@ SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Val
   protocol::Frame lastSeen;
 
   while (static_cast<int32_t>(deadline - millis()) > 0) {
-    while (serial_->available() > 0) {
-      const int value = serial_->read();
-      if (value < 0) break;
+    for (int value = read(); value >= 0; value = read()) {
       if (used >= sizeof(buffer)) {
         // Buffer pieno: mantiene la coda, il frame utile è sempre in fondo.
         memmove(buffer, buffer + protocol::FRAME_LEN, used - protocol::FRAME_LEN);
@@ -215,17 +292,8 @@ void SheltrBus::listen() {
   // Solo quando il bus è libero: durante una transazione i byte appartengono alla risposta.
   if (mutex_ != nullptr && xSemaphoreTake(mutex_, 0) != pdTRUE) return;
 
+  keepForListen();
   const uint32_t now = millis();
-  while (serial_->available() > 0) {
-    const int value = serial_->read();
-    if (value < 0) break;
-    if (listenUsed_ >= sizeof(listenBuffer_)) {
-      memmove(listenBuffer_, listenBuffer_ + 16, listenUsed_ - 16);
-      listenUsed_ -= 16;
-    }
-    listenBuffer_[listenUsed_++] = static_cast<uint8_t>(value);
-    listenLastByteAt_ = now;
-  }
 
   uint16_t triggers[4];
   size_t triggerCount = 0;
@@ -301,7 +369,7 @@ void SheltrBus::reply(const uint8_t *raw) {
   if (mutex_ != nullptr) xSemaphoreTake(mutex_, portMAX_DELAY);
   // Una scheda vera risponde dopo una pausa: chi ha chiesto deve poter girare il bus.
   while (millis() - listenLastByteAt_ < 10) delay(1);
-  write(raw);
+  write(raw, protocol::FRAME_LEN);
   if (mutex_ != nullptr) xSemaphoreGive(mutex_);
 }
 

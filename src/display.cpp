@@ -12,6 +12,7 @@
 #include "devices.h"
 #include "display_layout.h"
 #include "net_manager.h"
+#include "panel.h"
 #include "settings.h"
 #include "zigbee_link.h"
 
@@ -114,7 +115,9 @@ View currentView() {
 
   view.hasMains = true;
   view.battery = board_io::onBattery();
+  view.hasBattery = cfg::config().power.battery;
   view.hasTemperature = board_io::temperature(view.temperature);
+  panel::fill(view);
   return view;
 }
 
@@ -161,6 +164,8 @@ void loop() {
 
 bool present() { return g_present; }
 
+void refresh() { g_nextRefresh = millis(); }
+
 }  // namespace display
 
 #else
@@ -169,6 +174,7 @@ namespace display {
 void begin() {}
 void loop() {}
 bool present() { return false; }
+void refresh() {}
 }  // namespace display
 
 #endif

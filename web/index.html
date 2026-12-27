@@ -3,15 +3,28 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f4f4f4" id="theme-color" />
 <title>Cerebro</title>
+<script>
+  // Prima di disegnare qualsiasi cosa, cosi' la pagina non lampeggia. Il tema scelto arriva dal
+  // gateway; qui se ne tiene una copia per la prossima apertura.
+  window.applyTheme = (choice) => {
+    try {
+      if (choice) localStorage.setItem("cerebro_theme", choice);
+      else choice = localStorage.getItem("cerebro_theme") || "auto";
+    } catch (error) { choice = choice || "auto"; }
+    const dark = choice === "dark" || (choice === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.getElementById("theme-color").content = dark ? "#161616" : "#f4f4f4";
+  };
+  applyTheme();
+</script>
 <style>
   /* Stesso aspetto del portale Smart Domo Cerebro: valori dei temi g10 (chiaro) e g100
      (scuro) di Carbon, linee da 1px. Solo CSS: niente librerie, font o altre richieste al
      gateway. IBM Plex si usa se il dispositivo ce l'ha, altrimenti il carattere di sistema. */
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --background: #f4f4f4;
     --layer: #ffffff;
     --field: #f4f4f4;
@@ -41,27 +54,26 @@
     --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --background: #161616;
-      --layer: #262626;
-      --field: #393939;
-      --accent: #393939;
-      --hover: rgba(141, 141, 141, 0.16);
-      --border: #525252;
-      --border-bar: #393939;
-      --border-strong: #6f6f6f;
-      --text: #f4f4f4;
-      --text-muted: #c6c6c6;
-      --inverse: #f4f4f4;
-      --inverse-text: #161616;
-      --link: #78a9ff;
-      --focus: #ffffff;
-      --danger: #ff8389;
-      --ok-bg: #262626;
-      --error-bg: #262626;
-      --warn-bg: #262626;
-    }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #161616;
+    --layer: #262626;
+    --field: #393939;
+    --accent: #393939;
+    --hover: rgba(141, 141, 141, 0.16);
+    --border: #525252;
+    --border-bar: #393939;
+    --border-strong: #6f6f6f;
+    --text: #f4f4f4;
+    --text-muted: #c6c6c6;
+    --inverse: #f4f4f4;
+    --inverse-text: #161616;
+    --link: #78a9ff;
+    --focus: #ffffff;
+    --danger: #ff8389;
+    --ok-bg: #262626;
+    --error-bg: #262626;
+    --warn-bg: #262626;
   }
 
   * { box-sizing: border-box; }
@@ -95,13 +107,19 @@
   .dot.on { background: var(--ok); }
   .dot.warn { background: var(--pending); }
   .dot.off { background: var(--off); }
+  .chip.warn { background: var(--pending); color: #161616; font-weight: 600; }
+  /* Sul telefono, finché c'è la corrente, basta il disegno della spina. */
+  @media (max-width: 41.98rem) { #power-chip:not(.warn) span { display: none; } }
 
   .tabs { display: flex; align-self: stretch; }
   .tabs button { min-height: 3rem; padding: 2px 1rem 0; border: 0; border-bottom: 2px solid transparent; color: var(--text-muted); }
   .tabs button.active { border-bottom-color: var(--link); color: var(--text); font-weight: 600; }
 
   @media (max-width: 41.98rem) {
-    .tabs { order: 1; flex: 1 0 100%; margin: 0 -0.5rem 0 -1rem; border-top: 1px solid var(--border-bar); }
+    /* Una riga per nome, stato e pulsanti (si accorcia il nome), una per le voci. */
+    .topbar-inner { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, auto); column-gap: 0.5rem; }
+    .topbar-inner .spacer { display: none; }
+    .tabs { grid-area: 2 / 1 / 3 / -1; margin: 0 -0.5rem 0 -1rem; border-top: 1px solid var(--border-bar); }
     .tabs button { flex: 1 1 auto; min-height: 2.5rem; padding-left: 0.25rem; padding-right: 0.25rem; }
   }
 
@@ -224,6 +242,19 @@
   @media (hover: hover) { button.room-card:hover:not(:disabled) { border-color: var(--border-strong); color: #161616; } }
 
   /* ---------- moduli ---------- */
+  .seg { display: flex; flex-wrap: wrap; }
+  .seg button { flex: 1 1 auto; font-weight: 400; letter-spacing: 0; }
+  .seg button + button { margin-left: -1px; }
+  .seg button.active { font-weight: 600; }
+  details > summary { cursor: pointer; padding: 0.5rem 0; color: var(--text-muted); font-size: 0.8125rem; }
+  .steps { margin: 0; padding-left: 1.25rem; font-size: 0.8125rem; line-height: 1.5; color: var(--text-muted); }
+  .status-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+  section.panel > .row:last-child, section.panel > .fields:last-child { margin-bottom: 0; }
+
+  /* Compare da sola quando c'è qualcosa da salvare, in Configurazione e in Sistema. */
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--layer); border-top: 1px solid var(--border-bar); box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.15); }
+  .savebar-inner { max-width: 80rem; margin: 0 auto; padding: 0.5rem 1rem; padding-bottom: calc(0.5rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 0.5rem; }
+  .savebar:not(.hidden) ~ .toast { bottom: 4.5rem; }
   label { display: block; font-size: 0.75rem; letter-spacing: 0.32px; color: var(--text-muted); margin-bottom: 0.375rem; }
   input:where(:not([type="checkbox"], [type="range"], [type="file"])), select, textarea {
     width: 100%; min-height: 2.5rem; font: inherit; padding: 0 0.75rem; border: 0; border-bottom: 1px solid var(--border-strong);
@@ -235,7 +266,7 @@
   .field { margin-bottom: 0.75rem; }
   .fields { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
   .switch { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
-  .switch input, td input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--text); }
+  .switch input, td input[type="checkbox"] { flex-shrink: 0; width: 1rem; height: 1rem; margin: 0; accent-color: var(--text); }
   .switch label { margin: 0; letter-spacing: 0; font-size: 0.875rem; color: var(--text); }
 
   table { width: 100%; border-collapse: collapse; }
@@ -278,6 +309,7 @@
   .zb-pair { border: 1px solid var(--link); padding: 0.75rem; margin: 0.75rem 0; }
   .zb-time { font-family: var(--font-mono); font-size: 1.5rem; }
   .zb-meta { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-bottom: 0.625rem; }
+  @media (min-width: 42rem) { .cloud-id { text-align: right; } }
   .cloud-code { font-size: 1.5rem; letter-spacing: 0.04em; margin-top: 0.125rem; }
 </style>
 </head>
@@ -288,6 +320,7 @@
       <h1 id="device-name">Cerebro</h1>
     </div>
     <span class="chip" id="net-chip"><span class="dot" id="net-dot"></span><span id="net-text">…</span></span>
+    <span class="chip hidden" id="power-chip"></span>
     <span class="spacer"></span>
     <div class="tabs" id="tabs">
       <button data-view="control" class="active">Controllo</button>
@@ -318,41 +351,114 @@
 
   <!-- ------------------------------------------------------ configurazione -->
   <div id="view-config" class="hidden">
-    <!-- Solo dall'hotspot: è la prima cosa da fare, prima di ogni altra impostazione. -->
-    <section class="panel hidden" id="panel-setup-wifi">
-      <h2>Collega il dispositivo al WiFi</h2>
-      <p class="muted">Sei collegato all'hotspot di configurazione. Scegli la rete di casa: il dispositivo ci si collega e l'hotspot si spegne da solo.</p>
-      <div class="fields">
-        <div class="field"><label for="setup-ssid">Rete WiFi</label>
-          <div class="row">
-            <input id="setup-ssid" type="text" list="wifi-list" autocomplete="off" autocapitalize="none" style="flex:1" />
-            <button id="btn-setup-scan" class="small">Cerca</button>
-          </div>
-        </div>
-        <div class="field"><label for="setup-pass">Password WiFi</label><input id="setup-pass" type="password" autocomplete="new-password" /></div>
-      </div>
-      <div id="setup-networks" class="row" style="margin:0.5rem 0"></div>
-      <div class="row">
-        <button class="primary" id="btn-setup-connect">Collega</button>
-        <span class="muted" id="setup-hint"></span>
-      </div>
-    </section>
-
     <section class="panel">
-      <h2>Dispositivo</h2>
+      <h2>Generale</h2>
       <div class="fields">
         <div class="field"><label for="cfg-name">Nome impianto</label><input id="cfg-name" type="text" /></div>
         <div class="field">
-          <label for="cfg-id">ID dispositivo (UUID)</label>
-          <input id="cfg-id" type="text" class="mono" disabled />
+          <label id="label-theme">Aspetto</label>
+          <div class="seg" id="cfg-theme" role="group" aria-labelledby="label-theme">
+            <button data-value="light">Chiaro</button>
+            <button data-value="dark">Scuro</button>
+            <button data-value="auto">Automatico</button>
+          </div>
         </div>
       </div>
-      <p class="muted">L'identificativo è generato al primo avvio, è univoco per questa scheda e non può essere modificato.</p>
+    </section>
+
+    <!-- L'unico posto dove si sceglie il WiFi. Dall'hotspot sta in cima ed è già aperto. -->
+    <section class="panel" id="panel-wifi">
+      <h2>WiFi</h2>
+      <div class="status-row">
+        <span class="chip"><span class="dot" id="wifi-dot"></span><span id="wifi-state">…</span></span>
+        <div class="row">
+          <button class="small" id="btn-wifi-change">Cambia rete</button>
+          <button class="small" id="btn-wifi-forget">Dimentica</button>
+        </div>
+      </div>
+      <div id="wifi-form" class="hidden">
+        <div id="wifi-networks" class="row" style="margin-bottom:0.75rem"></div>
+        <div class="fields">
+          <div class="field"><label for="wifi-ssid">Rete</label><input id="wifi-ssid" type="text" autocomplete="off" autocapitalize="none" /></div>
+          <div class="field"><label for="wifi-pass">Password</label><input id="wifi-pass" type="password" autocomplete="new-password" /></div>
+        </div>
+        <div class="row">
+          <button class="primary" id="btn-wifi-connect">Collega</button>
+          <button id="btn-wifi-scan">Cerca reti</button>
+        </div>
+      </div>
+      <p class="muted" id="wifi-hint" style="margin:0.5rem 0 0"></p>
+    </section>
+
+    <section class="panel" id="panel-cloud">
+      <h2>Portale Smart Domo Cerebro</h2>
+      <div class="status-row">
+        <div>
+          <span class="chip"><span class="dot" id="cloud-dot"></span><span id="cloud-state">…</span></span>
+          <div class="muted" id="cloud-state-hint" style="margin-top:0.375rem"></div>
+        </div>
+        <div class="cloud-id">
+          <div class="muted">Codice del gateway</div>
+          <div class="cloud-code mono" id="cloud-code">ESP-······</div>
+        </div>
+      </div>
+      <div class="field">
+        <label id="label-transport">Come si collega</label>
+        <div class="seg" id="cfg-cloud-transport" role="group" aria-labelledby="label-transport">
+          <button data-value="tcp" id="transport-own">WiFi</button>
+          <button data-value="usr">Modulo DR154</button>
+        </div>
+      </div>
+      <div class="field" id="cloud-portal-field">
+        <label for="cfg-cloud-host">Indirizzo del portale</label>
+        <input id="cfg-cloud-host" type="text" placeholder="cloud.miodominio.it" autocomplete="off" autocapitalize="none" spellcheck="false" />
+      </div>
+      <div id="cloud-usr-panel" class="hidden">
+        <ol class="steps">
+          <li id="usr-step-wiring"></li>
+          <li>Nel portale apri <strong>Dispositivi → Configura dispositivo → Modulo DR154 (via USB)</strong>: lo prepara da solo, una volta sola.</li>
+          <li>Premi Collega: nel portale il gateway compare con l'IMEI del modulo.</li>
+        </ol>
+        <details id="usr-pins">
+          <summary>Pin e velocità della seriale</summary>
+          <div class="fields">
+            <div class="field"><label for="cfg-usr-tx">GPIO TX</label><input id="cfg-usr-tx" type="number" min="-1" max="48" /></div>
+            <div class="field"><label for="cfg-usr-rx">GPIO RX</label><input id="cfg-usr-rx" type="number" min="-1" max="48" /></div>
+            <div class="field"><label for="cfg-usr-de">GPIO DE/RE (-1 = automatico)</label><input id="cfg-usr-de" type="number" min="-1" max="48" /></div>
+            <div class="field"><label for="cfg-usr-baud">Velocità (baud)</label><input id="cfg-usr-baud" type="number" min="1200" max="921600" /></div>
+          </div>
+        </details>
+      </div>
+      <div class="row" style="margin-top:0.75rem">
+        <button class="primary" id="btn-cloud-connect">Collega</button>
+        <button id="btn-cloud-disconnect">Scollega</button>
+      </div>
+    </section>
+
+    <section class="panel hidden" id="panel-power">
+      <h2>Alimentazione</h2>
+      <div class="status-row"><span class="chip"><span class="dot" id="power-dot"></span><span id="power-state">…</span></span></div>
+      <div class="switch"><input id="cfg-power-battery" type="checkbox" /><label for="cfg-power-battery">Batteria di riserva montata</label></div>
+      <div class="switch" id="row-power-notify"><input id="cfg-power-notify" type="checkbox" /><label for="cfg-power-notify">Avvisami quando manca la corrente e quando torna</label></div>
+    </section>
+
+    <section class="panel hidden" id="panel-display">
+      <h2>Display e tasti</h2>
+      <div class="field">
+        <label id="label-display">Il display mostra</label>
+        <div class="seg" id="cfg-display-mode" role="group" aria-labelledby="label-display">
+          <button data-value="info">Rete e indirizzo</button>
+          <button data-value="thermostat">Termostato</button>
+        </div>
+      </div>
+      <div id="display-thermostat" class="hidden">
+        <div class="field"><label for="cfg-display-thermostat">Termostato da comandare</label><select id="cfg-display-thermostat"></select></div>
+        <p class="muted" style="margin:0">Tasto sinistro <strong>−</strong>, destro <strong>+</strong>, centrale <strong>accende e spegne</strong>. Tenendo premuto quello centrale si rivede l'indirizzo di rete.</p>
+      </div>
     </section>
 
     <section class="panel hidden" id="panel-zigbee">
       <h2>Dispositivi Zigbee</h2>
-      <p class="muted">Ogni dispositivo Zigbee diventa una scheda del protocollo, con il suo indirizzo: si comanda dal Controllo, dal bus, da Home Assistant e dal portale come tutte le altre.</p>
       <div class="cloud-card">
         <div>
           <span class="chip"><span class="dot" id="zb-dot"></span><span id="zb-state">…</span></span>
@@ -382,86 +488,42 @@
 
     <section class="panel">
       <h2>Ingressi</h2>
-      <p class="muted">Assegna a ogni ingresso un nome, una stanza e la sequenza da avviare. Parametri elettrici (GPIO, pull-up, antirimbalzo) e notifica al portale si impostano in Sistema.</p>
-      <table id="inputs-assign"></table>
+      <div id="inputs-list"></div>
+      <p class="muted hidden" id="notify-hint" style="margin-bottom:0">Per ricevere gli avvisi collega il portale, oppure imposta l'email in Sistema.</p>
     </section>
 
     <section class="panel">
-      <h2>Colori stanze</h2>
-      <p class="muted">Il colore scelto viene usato nelle schede delle stanze del controllo. Si applica subito, senza salvare.</p>
-      <div id="room-colors"></div>
-    </section>
-
-    <section class="panel">
-      <h2>Sequencer</h2>
-      <p class="muted">Un pulsante virtuale che esegue una serie di azioni in ordine. Ogni passo può attendere un tempo prima di passare al successivo.</p>
+      <h2>Sequenze</h2>
       <div id="sequences"></div>
       <button id="btn-add-sequence">+ Nuova sequenza</button>
     </section>
 
     <section class="panel">
-      <h2>MQTT Home Assistant</h2>
-      <div class="switch"><input id="cfg-mqtt-enabled" type="checkbox" /><label for="cfg-mqtt-enabled">Abilita client MQTT locale con discovery</label></div>
-      <div class="fields" style="margin-top:0.75rem">
-        <div class="field"><label for="cfg-mqtt-host">Broker</label><input id="cfg-mqtt-host" type="text" placeholder="192.168.1.10" /></div>
-        <div class="field"><label for="cfg-mqtt-port">Porta</label><input id="cfg-mqtt-port" type="number" min="1" max="65535" /></div>
-        <div class="field"><label for="cfg-mqtt-user">Utente</label><input id="cfg-mqtt-user" type="text" autocomplete="off" /></div>
-        <div class="field"><label for="cfg-mqtt-pass">Password</label><input id="cfg-mqtt-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
-        <div class="field"><label for="cfg-mqtt-base">Base topic</label><input id="cfg-mqtt-base" type="text" placeholder="cerebro" /></div>
-        <div class="field"><label for="cfg-mqtt-prefix">Prefisso discovery</label><input id="cfg-mqtt-prefix" type="text" placeholder="homeassistant" /></div>
-        <div class="field"><label for="cfg-mqtt-interval">Intervallo stati (s)</label><input id="cfg-mqtt-interval" type="number" min="5" max="3600" /></div>
-      </div>
-      <div class="switch"><input id="cfg-mqtt-discovery" type="checkbox" /><label for="cfg-mqtt-discovery">Pubblica la discovery Home Assistant</label></div>
+      <h2>Colori stanze</h2>
+      <div id="room-colors"></div>
     </section>
 
     <section class="panel">
-      <h2>Smart Domo Cerebro</h2>
-      <p class="muted">Collega il gateway al portale: comparirà fra i <strong>dispositivi in attesa</strong> e l'installatore lo aggiungerà a una casa. Nessun codice o credenziale da copiare.</p>
-      <div class="cloud-card">
-        <div>
-          <div class="muted">Codice di questo gateway</div>
-          <div class="cloud-code mono" id="cloud-code">ESP-······</div>
-        </div>
-        <span class="chip"><span class="dot" id="cloud-dot"></span><span id="cloud-state">…</span></span>
-      </div>
-      <p class="muted" id="cloud-state-hint"></p>
-      <div class="fields" style="margin-top:0.5rem">
-        <div class="field" id="cloud-transport-field">
-          <label for="cfg-cloud-transport">Come raggiunge il portale</label>
-          <select id="cfg-cloud-transport">
-            <option value="tcp">Rete propria (WiFi / Ethernet)</option>
-            <option value="usr">Modulo USR DR154 (RS485)</option>
-          </select>
-        </div>
-        <div class="field" id="cloud-portal-field"><label for="cfg-cloud-host">Indirizzo del portale</label><input id="cfg-cloud-host" type="text" placeholder="cloud.miodominio.it" autocomplete="off" /></div>
-      </div>
-      <div id="cloud-usr-panel" class="hidden">
-        <p class="muted" style="margin-top:0.5rem">Il gateway non ha rete propria: scrive sulla seriale e il modulo USR DR154 lo porta al portale. Il modulo va preparato con la <em>configurazione unica</em> che il portale mostra in <em>Installazione</em> (variante <em>Con Cerebro Lite</em>). Nel portale comparirà con l'IMEI del modulo.</p>
-        <div class="fields" style="margin-top:0.5rem">
-          <div class="field"><label for="cfg-usr-tx">TX verso il modulo (GPIO)</label><input id="cfg-usr-tx" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-usr-rx">RX dal modulo (GPIO)</label><input id="cfg-usr-rx" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-usr-de">DE/RE del transceiver (-1 = automatico)</label><input id="cfg-usr-de" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-usr-baud">Baud</label><input id="cfg-usr-baud" type="number" min="1200" max="921600" /></div>
-        </div>
-      </div>
-      <div class="row" style="margin-top:0.5rem">
-        <button class="primary" id="btn-cloud-connect">Collega al portale</button>
-        <button id="btn-cloud-disconnect">Scollega</button>
-        <span class="muted" id="cloud-claim-hint"></span>
-      </div>
-      <details style="margin-top:1rem">
-        <summary class="muted">Avanzate</summary>
+      <h2>Home Assistant (MQTT)</h2>
+      <div class="switch"><input id="cfg-mqtt-enabled" type="checkbox" /><label for="cfg-mqtt-enabled">Collega a un broker MQTT della rete locale</label></div>
+      <div id="mqtt-fields" class="hidden">
         <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-cloud-port">Porta del gateway dispositivi</label><input id="cfg-cloud-port" type="number" min="1" max="65535" /></div>
+          <div class="field"><label for="cfg-mqtt-host">Broker</label><input id="cfg-mqtt-host" type="text" placeholder="192.168.1.10" autocapitalize="none" /></div>
+          <div class="field"><label for="cfg-mqtt-user">Utente</label><input id="cfg-mqtt-user" type="text" autocomplete="off" autocapitalize="none" /></div>
+          <div class="field"><label for="cfg-mqtt-pass">Password</label><input id="cfg-mqtt-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
         </div>
-      </details>
+        <details>
+          <summary>Avanzate</summary>
+          <div class="fields">
+            <div class="field"><label for="cfg-mqtt-port">Porta</label><input id="cfg-mqtt-port" type="number" min="1" max="65535" /></div>
+            <div class="field"><label for="cfg-mqtt-base">Topic di base</label><input id="cfg-mqtt-base" type="text" placeholder="cerebro" /></div>
+            <div class="field"><label for="cfg-mqtt-prefix">Prefisso discovery</label><input id="cfg-mqtt-prefix" type="text" placeholder="homeassistant" /></div>
+            <div class="field"><label for="cfg-mqtt-interval">Invio stati ogni (s)</label><input id="cfg-mqtt-interval" type="number" min="5" max="3600" /></div>
+          </div>
+          <div class="switch"><input id="cfg-mqtt-discovery" type="checkbox" /><label for="cfg-mqtt-discovery">Crea da sé i dispositivi in Home Assistant (discovery)</label></div>
+        </details>
+      </div>
     </section>
-
-    <div class="row" style="margin-top:1.25rem">
-      <button class="primary" id="btn-save">Salva configurazione</button>
-      <button id="btn-reload-config">Ricarica</button>
-      <span class="muted" id="save-hint"></span>
-    </div>
   </div>
 
   <!-- --------------------------------------------------------------- sistema -->
@@ -486,8 +548,7 @@
 
       <section class="panel">
         <h2>Prestazioni</h2>
-        <p class="muted">Carico del task principale: quanto tempo il gateway passa a lavorare (bus, web, MQTT, profili) rispetto al tempo trascorso.</p>
-        <div class="row" style="align-items:center;gap:0.75rem">
+                <div class="row" style="align-items:center;gap:0.75rem">
           <div class="bar" style="flex:1;min-width:12rem"><span id="cpu-bar" style="width:0%"></span></div>
           <strong id="cpu-value" style="font-variant-numeric:tabular-nums">—</strong>
         </div>
@@ -496,22 +557,15 @@
       </section>
 
       <section class="panel">
-        <h2>Heartbeat Smart Domo Cerebro</h2>
-        <p class="muted">Ogni quanto ripubblicare lo stato delle schede sul portale, così sa che il gateway è vivo. 0 = disattivato. Lo stato viene comunque inviato subito a ogni cambiamento.</p>
-        <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-cloud-heartbeat">Intervallo heartbeat (s)</label><input id="cfg-cloud-heartbeat" type="number" min="0" max="3600" /></div>
-        </div>
-      </section>
-      <section class="panel">
         <h2>Bus seriale</h2>
         <div class="fields">
-          <div class="field"><label for="cfg-bus-tx">GPIO TX</label><input id="cfg-bus-tx" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-bus-rx">GPIO RX</label><input id="cfg-bus-rx" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-bus-de">GPIO DE/RE (RS485, -1 se TTL)</label><input id="cfg-bus-de" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-bus-baud">Baudrate</label><input id="cfg-bus-baud" type="number" min="1200" max="115200" /></div>
-          <div class="field"><label for="cfg-bus-timeout">Timeout risposta (ms)</label><input id="cfg-bus-timeout" type="number" min="100" max="8000" /></div>
+          <div class="field bus-pin"><label for="cfg-bus-tx">GPIO TX</label><input id="cfg-bus-tx" type="number" min="-1" max="48" /></div>
+          <div class="field bus-pin"><label for="cfg-bus-rx">GPIO RX</label><input id="cfg-bus-rx" type="number" min="-1" max="48" /></div>
+          <div class="field bus-pin"><label for="cfg-bus-de">GPIO DE/RE (RS485, -1 se TTL)</label><input id="cfg-bus-de" type="number" min="-1" max="48" /></div>
+          <div class="field"><label for="cfg-bus-baud">Velocità (baud)</label><input id="cfg-bus-baud" type="number" min="1200" max="115200" /></div>
+          <div class="field"><label for="cfg-bus-timeout">Attesa risposta (ms)</label><input id="cfg-bus-timeout" type="number" min="100" max="8000" /></div>
           <div class="field"><label for="cfg-bus-retries">Tentativi extra</label><input id="cfg-bus-retries" type="number" min="0" max="5" /></div>
-          <div class="field"><label for="cfg-bus-poll">Polling automatico (s, 0 = off)</label><input id="cfg-bus-poll" type="number" min="0" max="3600" /></div>
+          <div class="field"><label for="cfg-bus-poll">Lettura automatica ogni (s, 0 = mai)</label><input id="cfg-bus-poll" type="number" min="0" max="3600" /></div>
         </div>
         <dl class="kv" id="bus-kv" style="margin-top:0.75rem"></dl>
         <table id="boards-status" style="margin-top:0.75rem"></table>
@@ -524,79 +578,89 @@
         <button class="danger" id="btn-zb-reset">Rifai la rete Zigbee</button>
       </section>
 
-      <section class="panel">
-        <h2>Orologio RTC (DS3231)</h2>
-        <p class="muted">Con l'RTC il gateway conosce l'ora anche senza rete: viene letto all'avvio e riallineato ogni ora quando NTP è disponibile.</p>
-        <div class="switch"><input id="cfg-rtc-enabled" type="checkbox" /><label for="cfg-rtc-enabled">Usa l'orologio hardware DS3231</label></div>
-        <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-rtc-sda">GPIO SDA</label><input id="cfg-rtc-sda" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-rtc-scl">GPIO SCL</label><input id="cfg-rtc-scl" type="number" min="-1" max="48" /></div>
-          <div class="field"><label for="cfg-rtc-address">Indirizzo I2C (decimale, 104 = 0x68)</label><input id="cfg-rtc-address" type="number" min="8" max="119" /></div>
-        </div>
-        <dl class="kv" id="rtc-kv"></dl>
-        <div class="row" style="margin-top:0.75rem">
-          <button id="btn-rtc-read" class="small">Leggi ora dall'RTC</button>
-          <button id="btn-rtc-write" class="small">Scrivi ora sull'RTC</button>
-        </div>
-        <div class="row" style="margin-top:0.75rem">
-          <input id="rtc-manual" type="datetime-local" step="1" style="max-width:16rem" />
-          <button id="btn-rtc-set" class="small">Imposta manualmente</button>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>Ingressi digitali</h2>
-        <p class="muted">Otto contatti che avviano una sequenza. Qui si scelgono i GPIO, i parametri elettrici e la notifica da mandare al portale allo scatto (con testo libero); la sequenza da avviare si assegna dal Controllo.</p>
+      <section class="panel" id="panel-inputs-pins">
+        <h2>Collegamento degli ingressi</h2>
         <table id="inputs-table"></table>
       </section>
 
       <section class="panel">
-        <h2>Rete</h2>
-        <div class="switch" id="row-eth-enabled"><input id="cfg-eth-enabled" type="checkbox" /><label for="cfg-eth-enabled">Ethernet W5500 attiva</label></div>
-        <div class="switch"><input id="cfg-dhcp" type="checkbox" /><label for="cfg-dhcp">Indirizzo automatico (DHCP)</label></div>
-        <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-hostname">Hostname (dominio locale)</label><input id="cfg-hostname" type="text" placeholder="cerebro" /></div>
-          <div class="field"><label for="cfg-ip">IP statico</label><input id="cfg-ip" type="text" placeholder="192.168.1.50" /></div>
-          <div class="field"><label for="cfg-gateway">Gateway</label><input id="cfg-gateway" type="text" /></div>
-          <div class="field"><label for="cfg-subnet">Netmask</label><input id="cfg-subnet" type="text" placeholder="255.255.255.0" /></div>
-          <div class="field"><label for="cfg-dns1">DNS primario</label><input id="cfg-dns1" type="text" /></div>
-        </div>
-        <p class="muted">Dominio locale: <span class="mono" id="cfg-mdns">http://cerebro.local</span> — le modifiche di rete si applicano al riavvio.</p>
-
-        <h3 style="margin-top:1rem;font-size:0.85rem">WiFi</h3>
-        <div class="fields">
-          <div class="field"><label for="cfg-wifi-ssid">Rete WiFi</label>
-            <div class="row">
-              <input id="cfg-wifi-ssid" type="text" list="wifi-list" style="flex:1" />
-              <button id="btn-scan" class="small">Cerca</button>
-            </div>
-            <datalist id="wifi-list"></datalist>
+        <h2>Orologio</h2>
+        <div id="rtc-setup">
+          <div class="switch"><input id="cfg-rtc-enabled" type="checkbox" /><label for="cfg-rtc-enabled">C'è un orologio DS3231: tiene l'ora anche senza rete</label></div>
+          <div class="fields" id="rtc-fields" style="margin-top:0.75rem">
+            <div class="field"><label for="cfg-rtc-sda">GPIO SDA</label><input id="cfg-rtc-sda" type="number" min="-1" max="48" /></div>
+            <div class="field"><label for="cfg-rtc-scl">GPIO SCL</label><input id="cfg-rtc-scl" type="number" min="-1" max="48" /></div>
+            <div class="field"><label for="cfg-rtc-address">Indirizzo I2C (104 = 0x68)</label><input id="cfg-rtc-address" type="number" min="8" max="119" /></div>
           </div>
-          <div class="field"><label for="cfg-wifi-pass">Password WiFi</label><input id="cfg-wifi-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
         </div>
-        <button id="btn-wifi-connect">Connetti ora</button>
-
-        <h3 style="margin-top:1rem;font-size:0.85rem">Hotspot di configurazione</h3>
-        <div class="fields">
-          <div class="field"><label for="cfg-ap-ssid">SSID hotspot</label><input id="cfg-ap-ssid" type="text" placeholder="Cerebro-XXXX" /></div>
-          <div class="field"><label for="cfg-ap-pass">Password hotspot (min 8)</label><input id="cfg-ap-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+        <div class="switch"><input id="cfg-ntp-enabled" type="checkbox" /><label for="cfg-ntp-enabled">Prendi l'ora da internet (serve per i profili orari)</label></div>
+        <dl class="kv" id="rtc-kv"></dl>
+        <div class="row" style="margin-top:0.75rem">
+          <button id="btn-rtc-set" class="small">Usa l'ora di questo telefono o computer</button>
         </div>
-        <div class="switch"><input id="cfg-ap-fallback" type="checkbox" /><label for="cfg-ap-fallback">Apri l'hotspot se non c'è connettività</label></div>
+        <details>
+          <summary>Avanzate</summary>
+          <div class="fields">
+            <div class="field"><label for="cfg-ntp-server">Server NTP</label><input id="cfg-ntp-server" type="text" autocapitalize="none" /></div>
+            <div class="field"><label for="cfg-ntp-tz">Fuso orario (POSIX TZ)</label><input id="cfg-ntp-tz" type="text" autocapitalize="none" /></div>
+          </div>
+        </details>
       </section>
 
       <section class="panel">
-        <h2>Ora e sicurezza</h2>
-        <div class="fields">
-          <div class="field"><label for="cfg-ntp-server">Server NTP</label><input id="cfg-ntp-server" type="text" /></div>
-          <div class="field"><label for="cfg-ntp-tz">Fuso orario (POSIX TZ)</label><input id="cfg-ntp-tz" type="text" /></div>
+        <h2>Rete</h2>
+        <div class="switch" id="row-eth-enabled"><input id="cfg-eth-enabled" type="checkbox" /><label for="cfg-eth-enabled">Usa la rete via cavo (Ethernet)</label></div>
+        <div class="switch"><input id="cfg-dhcp" type="checkbox" /><label for="cfg-dhcp">Indirizzo automatico (DHCP)</label></div>
+        <div class="fields" id="static-fields" style="margin-top:0.75rem">
+          <div class="field"><label for="cfg-ip">Indirizzo IP</label><input id="cfg-ip" type="text" placeholder="192.168.1.50" /></div>
+          <div class="field"><label for="cfg-gateway">Router (gateway)</label><input id="cfg-gateway" type="text" /></div>
+          <div class="field"><label for="cfg-subnet">Netmask</label><input id="cfg-subnet" type="text" placeholder="255.255.255.0" /></div>
+          <div class="field"><label for="cfg-dns1">DNS</label><input id="cfg-dns1" type="text" /></div>
         </div>
-        <div class="switch"><input id="cfg-ntp-enabled" type="checkbox" /><label for="cfg-ntp-enabled">Sincronizza l'orologio via NTP (serve per i profili orari)</label></div>
-        <hr />
-        <div class="switch"><input id="cfg-auth-enabled" type="checkbox" /><label for="cfg-auth-enabled">Richiedi login per interfaccia e API</label></div>
         <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-auth-user">Utente</label><input id="cfg-auth-user" type="text" autocomplete="off" /></div>
-          <div class="field"><label for="cfg-auth-pass">Password login</label><input id="cfg-auth-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
-          <div class="field"><label for="cfg-system-pass">Password sezione Sistema</label><input id="cfg-system-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+          <div class="field"><label for="cfg-hostname">Nome in rete (<span class="mono" id="cfg-mdns">http://cerebro.local</span>)</label><input id="cfg-hostname" type="text" placeholder="cerebro" autocapitalize="none" /></div>
+          <div class="field"><label for="cfg-ap-ssid">Nome dell'hotspot di configurazione</label><input id="cfg-ap-ssid" type="text" placeholder="Cerebro-XXXX" /></div>
+          <div class="field"><label for="cfg-ap-pass">Password dell'hotspot (almeno 8 caratteri)</label><input id="cfg-ap-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+        </div>
+        <div class="switch"><input id="cfg-ap-fallback" type="checkbox" /><label for="cfg-ap-fallback">Apri l'hotspot quando non c'è rete</label></div>
+        <p class="muted" style="margin-bottom:0">Le modifiche di rete valgono dopo il riavvio.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Accesso</h2>
+        <div class="switch"><input id="cfg-auth-enabled" type="checkbox" /><label for="cfg-auth-enabled">Chiedi utente e password per usare l'interfaccia</label></div>
+        <div class="fields" style="margin-top:0.75rem">
+          <div class="field auth-field"><label for="cfg-auth-user">Utente</label><input id="cfg-auth-user" type="text" autocomplete="off" autocapitalize="none" /></div>
+          <div class="field auth-field"><label for="cfg-auth-pass">Password</label><input id="cfg-auth-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+          <div class="field"><label for="cfg-system-pass">Password della sezione Sistema</label><input id="cfg-system-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Avvisi via email</h2>
+        <div class="switch"><input id="cfg-email-enabled" type="checkbox" /><label for="cfg-email-enabled">Manda gli avvisi via email quando il portale non c'è</label></div>
+        <div id="email-fields" class="hidden">
+          <div class="fields" style="margin-top:0.75rem">
+            <div class="field"><label for="cfg-email-to">Destinatari</label><input id="cfg-email-to" type="text" placeholder="uno o più, separati da virgola" autocapitalize="none" /></div>
+            <div class="field"><label for="cfg-email-host">Server SMTP</label><input id="cfg-email-host" type="text" placeholder="smtp.miodominio.it" autocapitalize="none" /></div>
+            <div class="field"><label for="cfg-email-port">Porta</label><input id="cfg-email-port" type="number" min="1" max="65535" /></div>
+            <div class="field"><label for="cfg-email-security">Sicurezza</label>
+              <select id="cfg-email-security">
+                <option value="ssl">SSL/TLS (porta 465, non STARTTLS)</option>
+                <option value="none">Nessuna (solo reti fidate)</option>
+              </select>
+            </div>
+            <div class="field"><label for="cfg-email-user">Utente</label><input id="cfg-email-user" type="text" autocomplete="off" autocapitalize="none" placeholder="vuoto se non serve" /></div>
+            <div class="field"><label for="cfg-email-pass">Password</label><input id="cfg-email-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+            <div class="field"><label for="cfg-email-from">Mittente</label><input id="cfg-email-from" type="text" placeholder="gateway@miodominio.it" autocapitalize="none" /></div>
+            <div class="field"><label for="cfg-email-fromname">Nome del mittente</label><input id="cfg-email-fromname" type="text" placeholder="Cerebro Lite" /></div>
+          </div>
+          <div class="row">
+            <button id="btn-email-test" class="small">Salva e manda una prova</button>
+            <span class="muted" id="email-test-hint"></span>
+          </div>
+          <p class="muted">Il certificato del server di posta non viene verificato: conviene usare credenziali dedicate a questo dispositivo.</p>
+          <dl class="kv" id="email-kv" style="margin-top:0.75rem"></dl>
         </div>
       </section>
 
@@ -645,7 +709,6 @@
 
       <section class="panel">
         <h2>Backup configurazione</h2>
-        <p class="muted">Esporta l'intera configurazione (schede, canali, stanze, sequenze, MQTT, rete) in un file JSON, o ripristinala da un backup.</p>
         <div class="switch"><input id="export-secrets" type="checkbox" /><label for="export-secrets">Includi le password nel file esportato</label></div>
         <div class="row" style="margin-top:0.5rem">
           <button id="btn-export">Esporta JSON</button>
@@ -656,34 +719,6 @@
       </section>
 
       <section class="panel">
-        <h2>Notifiche email</h2>
-        <p class="muted">Se il dispositivo è collegato a Smart Domo Cerebro le notifiche le manda il portale. Se il portale non c'è (non configurato o irraggiungibile) ma c'è internet, le manda il dispositivo a questi indirizzi: così non arrivano doppioni e non si resta scoperti.</p>
-        <div class="switch" style="margin-top:0.75rem"><input id="cfg-email-enabled" type="checkbox" /><label for="cfg-email-enabled">Manda le notifiche via email quando il portale non c'è</label></div>
-        <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-email-host">Server SMTP</label><input id="cfg-email-host" type="text" placeholder="smtp.miodominio.it" /></div>
-          <div class="field"><label for="cfg-email-port">Porta</label><input id="cfg-email-port" type="number" min="1" max="65535" /></div>
-          <div class="field"><label for="cfg-email-security">Sicurezza</label>
-            <select id="cfg-email-security">
-              <option value="ssl">SSL/TLS diretto (di solito porta 465)</option>
-              <option value="none">Nessuna (solo reti fidate)</option>
-            </select>
-          </div>
-          <div class="field"><label for="cfg-email-user">Utente</label><input id="cfg-email-user" type="text" autocomplete="off" placeholder="vuoto se non serve login" /></div>
-          <div class="field"><label for="cfg-email-pass">Password</label><input id="cfg-email-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
-          <div class="field"><label for="cfg-email-from">Indirizzo mittente</label><input id="cfg-email-from" type="text" placeholder="gateway@miodominio.it" /></div>
-          <div class="field"><label for="cfg-email-fromname">Nome mittente</label><input id="cfg-email-fromname" type="text" placeholder="Cerebro Lite" /></div>
-          <div class="field"><label for="cfg-email-to">Destinatari</label><input id="cfg-email-to" type="text" placeholder="uno o più indirizzi separati da virgola" /></div>
-        </div>
-        <div class="row" style="margin-top:0.75rem">
-          <input id="email-test-to" type="text" placeholder="indirizzo per la prova (vuoto = destinatari)" style="max-width:22rem" />
-          <button id="btn-email-test" class="small">Invia prova</button>
-          <span class="muted" id="email-test-hint"></span>
-        </div>
-        <p class="muted" style="margin-top:0.5rem">Qui serve <strong>SSL/TLS diretto</strong> (porta 465): STARTTLS non è disponibile perché la libreria TLS dell'ESP32 non sa cifrare una connessione già aperta. Il certificato del server non viene verificato: il traffico è cifrato, ma conviene usare credenziali dedicate a questo dispositivo. Salva le impostazioni prima di provare l'invio.</p>
-        <dl class="kv" id="email-kv" style="margin-top:0.75rem"></dl>
-      </section>
-
-      <section class="panel">
         <h2>Manutenzione</h2>
         <div class="row">
           <button id="btn-restart">Riavvia dispositivo</button>
@@ -691,13 +726,18 @@
         </div>
       </section>
 
-      <div class="row" style="margin-top:1.25rem">
-        <button class="primary" id="btn-save-system">Salva impostazioni di sistema</button>
-        <span class="muted" id="save-system-hint"></span>
-      </div>
     </div>
   </div>
 </main>
+
+<div class="savebar hidden" id="savebar">
+  <div class="savebar-inner">
+    <strong>Modifiche non salvate</strong>
+    <span class="spacer"></span>
+    <button id="btn-discard">Annulla</button>
+    <button class="primary" id="btn-save">Salva</button>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -712,7 +752,6 @@
     <button id="profile-add" class="small">+ Aggiungi fascia</button>
     <div class="row" style="margin-top:1rem">
       <button class="primary" id="profile-save">Applica</button>
-      <span class="muted">Ricordati di salvare la configurazione.</span>
     </div>
   </div>
 </dialog>
@@ -747,7 +786,6 @@
     </div>
     <div class="row" style="margin-top:1rem">
       <button class="primary" id="sequence-save">Applica</button>
-      <span class="muted">Ricordati di salvare la configurazione.</span>
     </div>
   </div>
 </dialog>
@@ -786,6 +824,9 @@
     zigbee: null,
     zigbeeEdits: new Map(),  // ieee -> valori modificati e non ancora salvati
     zigbeePairEndsAt: 0,
+    saved: "",  // configurazione come sul gateway: diversa da quella a schermo = da salvare
+    cloud: null,
+    wifiOpen: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -805,6 +846,8 @@
     arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
     power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+    plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+    battery: '<rect width="16" height="10" x="2" y="7" rx="2"/><path d="M22 11v2"/><path d="M6 11v2"/><path d="M10 11v2"/>',
   };
 
   function icon(name, className) {
@@ -837,6 +880,26 @@
     node.className = "toast show" + (isError ? " error" : "");
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => { node.className = "toast"; }, isError ? 6000 : 2600);
+  }
+
+  // Scelta fra poche voci, sempre tutte visibili.
+  function setSeg(id, value) {
+    for (const button of $(id).querySelectorAll("button")) {
+      const active = button.dataset.value === value;
+      button.className = "btn-sel" + (active ? " active" : "");
+      button.setAttribute("aria-pressed", String(active));
+    }
+  }
+
+  function segValue(id) {
+    const active = $(id).querySelector("button.active");
+    return active ? active.dataset.value : "";
+  }
+
+  function bindSeg(id, onChange) {
+    for (const button of $(id).querySelectorAll("button")) {
+      button.addEventListener("click", () => { setSeg(id, button.dataset.value); onChange(button.dataset.value); });
+    }
   }
 
   async function api(path, options = {}) {
@@ -883,6 +946,7 @@
       button.classList.toggle("active", button.dataset.view === view);
     }
     if (view === "config" && !state.config) loadConfig().catch((error) => toast(error.message, true));
+    updateSaveBar();
     if (view === "config") {
       loadCloudStatus().catch(() => {});
       loadZigbee().catch(() => {});
@@ -899,6 +963,7 @@
   function showLogin() {
     for (const name of ["control", "config", "system"]) $("view-" + name).classList.add("hidden");
     $("view-login").classList.remove("hidden");
+    $("savebar").classList.add("hidden");
   }
 
   function renderHeader() {
@@ -916,7 +981,59 @@
     else if (network.interface === "hotspot") { text = "HOTSPOT " + (network.ssid || ""); cls = "dot warn"; }
     dot.className = cls;
     $("net-text").textContent = text;
+    if (meta.theme) applyTheme(meta.theme);
+    renderPower();
+    renderWifi();
     renderFeatures();
+  }
+
+  // Da dove prende corrente. La scheda sente i 12 V dell'alimentatore, non la batteria: se
+  // manca la corrente e la batteria non è montata, l'alimentazione arriva dalla presa USB.
+  function powerState() {
+    const power = (state.meta && state.meta.power) || null;
+    if (!power) return null;
+    if (power.source === "mains") {
+      return { icon: "plug", cls: "on", short: "Rete", text: power.battery ? "Rete elettrica, batteria di riserva pronta" : "Rete elettrica, senza batteria di riserva" };
+    }
+    if (!power.battery) return { icon: "plug", cls: "warn", short: "USB", text: "Alimentato dalla presa USB" };
+    return { icon: "battery", cls: "warn", short: "Batteria", text: "Manca la corrente: funziona a batteria", alarm: true };
+  }
+
+  function renderPower() {
+    const chip = $("power-chip");
+    const power = powerState();
+    chip.classList.toggle("hidden", !power);
+    if (!power) return;
+    chip.innerHTML = "";
+    chip.appendChild(icon(power.icon));
+    chip.appendChild(el("span", null, power.short));
+    chip.classList.toggle("warn", Boolean(power.alarm));
+    chip.title = power.text;
+    chip.setAttribute("aria-label", power.text);
+    $("power-dot").className = "dot " + power.cls;
+    $("power-state").textContent = power.text;
+  }
+
+  // Il WiFi scelto e se ci siamo collegati.
+  function renderWifi() {
+    const network = (state.meta && state.meta.network) || {};
+    const saved = (state.config && state.config.network.wifiSsid) || "";
+    const setup = network.interface === "hotspot" && !saved;
+    let cls = "";
+    let text = "Non impostato";
+    if (network.interface === "wifi") { cls = "on"; text = "Collegato a " + network.ssid + " · " + network.ip; }
+    else if (saved && network.interface === "ethernet") { cls = "on"; text = "In uso il cavo · rete salvata: " + saved; }
+    else if (saved) { cls = "warn"; text = "Non riesco a collegarmi a " + saved; }
+    $("wifi-dot").className = "dot " + cls;
+    $("wifi-state").textContent = text;
+    const open = state.wifiOpen || setup;
+    $("wifi-form").classList.toggle("hidden", !open);
+    $("btn-wifi-change").classList.toggle("hidden", open);
+    $("btn-wifi-change").textContent = saved ? "Cambia rete" : "Scegli la rete";
+    $("btn-wifi-forget").classList.toggle("hidden", !saved || open);
+    // Appena acceso, dall'hotspot, il WiFi è la prima cosa da fare.
+    const panel = $("panel-wifi");
+    if (setup && panel.previousElementSibling) panel.parentNode.prepend(panel);
   }
 
   // Le sezioni che non riguardano questa scheda non si mostrano. Senza `features`
@@ -929,14 +1046,23 @@
 
   function renderFeatures() {
     const meta = state.meta || {};
-    $("row-eth-enabled").classList.toggle("hidden", !hasFeature("ethernet"));
-    $("cloud-transport-field").classList.toggle("hidden", !hasFeature("usrLink"));
-    $("panel-zigbee").classList.toggle("hidden", !hasFeature("zigbee"));
-    $("panel-zigbee-system").classList.toggle("hidden", !hasFeature("zigbee"));
+    const fixed = hasFeature("fixedPins");
+    const show = (id, visible) => $(id).classList.toggle("hidden", !visible);
+    show("row-eth-enabled", hasFeature("ethernet"));
+    show("panel-zigbee", hasFeature("zigbee"));
+    show("panel-zigbee-system", hasFeature("zigbee"));
+    show("panel-power", Boolean(meta.power));
+    show("panel-display", hasFeature("display"));
+    show("panel-inputs-pins", !fixed);
+    show("rtc-setup", !fixed);
+    show("usr-pins", !hasFeature("moduleOnBus"));
+    for (const field of document.querySelectorAll(".bus-pin")) field.classList.toggle("hidden", fixed);
+    $("transport-own").textContent = hasFeature("ethernet") ? "Cavo o WiFi" : "WiFi";
+    $("usr-step-wiring").innerHTML = hasFeature("moduleOnBus")
+      ? "Collega il modulo USR DR154 al <strong>connettore bianco</strong> sotto la presa USB: B, A, GND e +12V (prende corrente dalla scheda)."
+      : "Collega il modulo USR DR154 in RS485, con un convertitore sui pin della seriale indicati qui sotto.";
     if (meta.firmwareAsset) $("ota-asset").textContent = meta.firmwareAsset;
     $("cfg-email-fromname").placeholder = meta.product || "Cerebro";
-    // Resta visibile anche a collegamento riuscito, per leggere il nuovo indirizzo.
-    if (meta.apMode) $("panel-setup-wifi").classList.remove("hidden");
   }
 
   // ---------------------------------------------------------------- controllo
@@ -1737,17 +1863,6 @@
     return field;
   }
 
-  function readOnlyField(label, value) {
-    const field = el("div", "field");
-    field.appendChild(el("label", null, label));
-    const input = document.createElement("input");
-    input.type = "text"; input.value = value || ""; input.disabled = true;
-    input.className = "mono";
-    field.appendChild(input);
-    return field;
-  }
-
-  // UUID v4. `crypto.randomUUID` non è disponibile su http://, getRandomValues sì.
   function uuid() {
     if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
     const bytes = new Uint8Array(16);
@@ -1784,7 +1899,7 @@
       const head = el("div", "board-head");
       head.appendChild(el("strong", null, board.name || board.id));
       if (board.zigbee) {
-        head.appendChild(el("span", "chip", "Zigbee"));
+        head.appendChild(el("span", "chip", "Zigbee · " + (isProbeBoard(board) ? "Sonda" : BOARD_KINDS[board.kind] || board.kind) + " · indirizzo " + board.address));
       } else {
         const remove = el("button", "small danger", "Elimina");
         remove.addEventListener("click", () => { boards.splice(index, 1); renderBoards(); });
@@ -1792,14 +1907,10 @@
       }
       box.appendChild(head);
 
+      // Nome, indirizzo e rimozione di un dispositivo Zigbee stanno nel suo pannello.
       const fields = el("div", "fields");
+      if (!board.zigbee) {
       fields.appendChild(textField("Nome", board.name, (value) => { board.name = value; }));
-      fields.appendChild(readOnlyField("ID scheda (UUID)", board.id));
-      if (board.zigbee) {
-        // Tipo e canali li dice il dispositivo; indirizzo e rimozione stanno nel pannello Zigbee.
-        fields.appendChild(readOnlyField("Tipo", isProbeBoard(board) ? "Sonda" : BOARD_KINDS[board.kind] || board.kind));
-        fields.appendChild(readOnlyField("Indirizzo", String(board.address)));
-      } else {
       fields.appendChild(selectField("Tipo",
         [["Luci", "light"], ["Tapparelle", "shutter"], ["Dimmer", "dimmer"], ["Termostato", "thermostat"]],
         board.kind, (value) => {
@@ -1811,18 +1922,21 @@
           renderBoards();
         }));
       fields.appendChild(numberField("Indirizzo", board.address, 0, 254, (value) => { board.address = value; }));
-      fields.appendChild(numberField("Canale iniziale", board.channelStart, 1, 8, (value) => {
-        board.channelStart = value; board.channels = buildChannels(board); renderBoards();
-      }));
-      fields.appendChild(numberField("Canale finale", board.channelEnd, 1, 8, (value) => {
-        board.channelEnd = value; board.channels = buildChannels(board); renderBoards();
-      }));
+      const max = board.kind === "light" ? 8 : board.kind === "shutter" ? 4 : 1;
+      if (max > 1) {
+        fields.appendChild(numberField("Dal canale", board.channelStart, 1, max, (value) => {
+          board.channelStart = value; board.channels = buildChannels(board); renderBoards();
+        }));
+        fields.appendChild(numberField("Al canale", board.channelEnd, 1, max, (value) => {
+          board.channelEnd = value; board.channels = buildChannels(board); renderBoards();
+        }));
+      }
       }
       box.appendChild(fields);
 
       const table = document.createElement("table");
       const header = document.createElement("tr");
-      for (const label of ["CH", "Nome", "Stanza", "Preferito", "Notifica cloud", "Profilo"]) header.appendChild(el("th", null, label));
+      for (const label of ["CH", "Nome", "Stanza", "Preferito", "Avvisami", "Profilo"]) header.appendChild(el("th", null, label));
       table.appendChild(header);
       for (const channel of board.channels || []) {
         const row = document.createElement("tr");
@@ -1839,15 +1953,12 @@
         favoriteCell.appendChild(star);
         row.appendChild(favoriteCell);
 
-        // Notifica di cambio stato: la invia il portale (serve il cloud collegato).
         const notifyCell = document.createElement("td");
         const notify = document.createElement("input");
         notify.type = "checkbox";
         notify.checked = Boolean(channel.notifyOnChange);
-        notify.disabled = !(state.config.cloud && state.config.cloud.enabled);
-        notify.title = notify.disabled
-          ? "Collega il dispositivo a Smart Domo Cerebro per usare le notifiche"
-          : "Notifica inviata dal portale al cambio di stato";
+        notify.title = "Avviso quando cambia stato";
+        notify.setAttribute("aria-label", notify.title);
         notify.addEventListener("change", () => { channel.notifyOnChange = notify.checked; });
         notifyCell.appendChild(notify);
         row.appendChild(notifyCell);
@@ -1865,8 +1976,34 @@
         table.appendChild(row);
       }
       box.appendChild(table);
+      const id = el("p", "muted mono", "ID " + board.id);
+      id.style.margin = "0.5rem 0 0";
+      box.appendChild(id);
       container.appendChild(box);
     });
+    renderDisplayChoice();
+  }
+
+  // I termostati fra cui scegliere quello del display (le sonde non si comandano).
+  function renderDisplayChoice() {
+    const select = $("cfg-display-thermostat");
+    const display = (state.config && state.config.display) || {};
+    const current = select.value || display.thermostat || "";
+    select.innerHTML = "";
+    for (const board of (state.config && state.config.boards) || []) {
+      if (board.kind !== "thermostat" || isProbeBoard(board)) continue;
+      for (const channel of board.channels || []) {
+        const option = document.createElement("option");
+        option.value = board.id + "-c" + channel.channel;
+        option.textContent = channel.name + (channel.room && channel.room !== "Senza stanza" ? " (" + channel.room + ")" : "");
+        select.appendChild(option);
+      }
+    }
+    const values = [...select.options].map((option) => option.value);
+    if (values.includes(current)) select.value = current;
+    select.disabled = !values.length;
+    if (!values.length) select.appendChild(new Option("Nessun termostato: aggiungilo fra le schede", ""));
+    $("display-thermostat").classList.toggle("hidden", segValue("cfg-display-mode") !== "thermostat");
   }
 
   const BOARD_KINDS = { light: "Luci", shutter: "Tapparelle", dimmer: "Dimmer", thermostat: "Termostato" };
@@ -1909,7 +2046,7 @@
     const config = state.config;
     if (!config) return;
     $("cfg-name").value = config.device.name || "";
-    $("cfg-id").value = config.device.id || "";
+    setSeg("cfg-theme", (config.ui && config.ui.theme) || "auto");
 
     $("cfg-mqtt-enabled").checked = config.mqtt.enabled;
     $("cfg-mqtt-host").value = config.mqtt.host || "";
@@ -1921,18 +2058,15 @@
     $("cfg-mqtt-interval").value = config.mqtt.stateIntervalSec;
     $("cfg-mqtt-discovery").checked = config.mqtt.discovery;
 
-    $("cfg-cloud-host").value = config.cloud.host || "";
-    $("cfg-cloud-port").value = config.cloud.port || 7700;
-    $("cfg-cloud-heartbeat").value = config.cloud.heartbeatSec;
-    $("cfg-cloud-transport").value = config.cloud.transport === "usr" ? "usr" : "tcp";
-    $("cloud-code").textContent = config.cloud.code || "ESP-······";
-    const usr = config.cloud.usr || {};
-    $("cfg-usr-tx").value = usr.tx !== undefined ? usr.tx : 1;
-    $("cfg-usr-rx").value = usr.rx !== undefined ? usr.rx : 3;
-    $("cfg-usr-de").value = usr.de !== undefined ? usr.de : -1;
-    $("cfg-usr-baud").value = usr.baud || 115200;
-    updateCloudTransport();
-    updateCloudTransport();
+    fillCloudForm();
+    $("wifi-ssid").value = config.network.wifiSsid || "";
+
+    const power = config.power || {};
+    $("cfg-power-battery").checked = Boolean(power.battery);
+    $("cfg-power-notify").checked = power.notify !== false;
+    const display = config.display || {};
+    setSeg("cfg-display-mode", display.showThermostat ? "thermostat" : "info");
+    $("cfg-display-thermostat").innerHTML = "";
 
     // sezione Sistema
     $("cfg-bus-tx").value = config.bus.tx;
@@ -1955,15 +2089,12 @@
     $("cfg-email-to").value = email.recipients || "";
 
     $("cfg-hostname").value = config.network.hostname || "";
-    $("cfg-mdns").textContent = "http://" + (config.network.hostname || "cerebro") + ".local";
     $("cfg-eth-enabled").checked = config.network.ethEnabled;
     $("cfg-dhcp").checked = config.network.dhcp;
     $("cfg-ip").value = config.network.ip || "";
     $("cfg-gateway").value = config.network.gateway || "";
     $("cfg-subnet").value = config.network.subnet || "";
     $("cfg-dns1").value = config.network.dns1 || "";
-    $("cfg-wifi-ssid").value = config.network.wifiSsid || "";
-    $("cfg-wifi-pass").value = "";
     $("cfg-ap-ssid").value = config.network.apSsid || "";
     $("cfg-ap-pass").value = "";
     $("cfg-ap-fallback").checked = config.network.apFallback;
@@ -1986,133 +2117,121 @@
 
     renderBoards();
     renderSequences();
-    renderInputsAssign();
+    renderInputs();
     renderRoomColors();
+    renderWifi();
+    updateDependent();
+    state.saved = JSON.stringify(collectConfig());
+    updateSaveBar();
   }
 
+  // Campi che hanno senso solo se la loro voce è attiva.
+  function updateDependent() {
+    $("mqtt-fields").classList.toggle("hidden", !$("cfg-mqtt-enabled").checked);
+    $("email-fields").classList.toggle("hidden", !$("cfg-email-enabled").checked);
+    $("static-fields").classList.toggle("hidden", $("cfg-dhcp").checked);
+    $("rtc-fields").classList.toggle("hidden", !$("cfg-rtc-enabled").checked);
+    $("row-power-notify").classList.toggle("hidden", !$("cfg-power-battery").checked);
+    for (const field of document.querySelectorAll(".auth-field")) field.classList.toggle("hidden", !$("cfg-auth-enabled").checked);
+    $("cfg-mdns").textContent = "http://" + ($("cfg-hostname").value || "cerebro") + ".local";
+    const config = state.config || {};
+    const routes = (config.cloud && config.cloud.enabled) || $("cfg-email-enabled").checked;
+    const wanted = (config.boards || []).some((board) => (board.channels || []).some((channel) => channel.notifyOnChange)) ||
+      (config.inputs || []).some((item) => item.enabled && item.notifyOnChange);
+    $("notify-hint").classList.toggle("hidden", Boolean(routes) || !wanted);
+  }
+
+  // C'è qualcosa da salvare? Si confronta quello che si salverebbe con quello che c'è.
+  function isDirty() {
+    return Boolean(state.config && state.saved) && JSON.stringify(collectConfig()) !== state.saved;
+  }
+
+  function updateSaveBar() {
+    const visible = (state.view === "config" || (state.view === "system" && state.systemToken)) && isDirty();
+    $("savebar").classList.toggle("hidden", !visible);
+  }
+
+  // Sistema: solo i collegamenti elettrici, dove la scheda permette di sceglierli.
   function renderInputsTable() {
     const table = $("inputs-table");
-    if (!table) return;
     table.innerHTML = "";
-    const inputs = (state.config && state.config.inputs) || [];
     const header = document.createElement("tr");
-    for (const label of ["#", "Nome", "Attivo", "GPIO", "Pull-up", "Contatto", "Antirimbalzo (ms)",
-                         "Notifica", "Testo notifica", "Sequenza"]) {
-      header.appendChild(el("th", null, label));
-    }
+    for (const label of ["Ingresso", "GPIO", "Pull-up", "Contatto", "Antirimbalzo (ms)"]) header.appendChild(el("th", null, label));
     table.appendChild(header);
-
-    inputs.forEach((item, index) => {
+    ((state.config && state.config.inputs) || []).forEach((item) => {
       const row = document.createElement("tr");
-      row.appendChild(el("td", "mono", String(index + 1)));
-      row.appendChild(inputCell(item.name, (value) => { item.name = value; }));
-
-      const enabledCell = document.createElement("td");
-      const enabled = document.createElement("input");
-      enabled.type = "checkbox"; enabled.checked = Boolean(item.enabled);
-      enabled.addEventListener("change", () => { item.enabled = enabled.checked; });
-      enabledCell.appendChild(enabled);
-      row.appendChild(enabledCell);
-
-      const gpioCell = document.createElement("td");
-      gpioCell.appendChild(numberInput(item.gpio, -1, 48, 1, (value) => { item.gpio = value; }));
-      row.appendChild(gpioCell);
-
-      const pullCell = document.createElement("td");
+      row.appendChild(el("td", null, item.name));
+      const cell = (node) => {
+        const td = document.createElement("td");
+        td.appendChild(node);
+        row.appendChild(td);
+      };
+      cell(numberInput(item.gpio, -1, 48, 1, (value) => { item.gpio = value; }));
       const pull = document.createElement("input");
       pull.type = "checkbox"; pull.checked = Boolean(item.pullup);
       pull.addEventListener("change", () => { item.pullup = pull.checked; });
-      pullCell.appendChild(pull);
-      row.appendChild(pullCell);
-
-      const levelCell = document.createElement("td");
+      cell(pull);
       const level = document.createElement("select");
-      for (const [label, value] of [["verso GND", "low"], ["verso 3V3", "high"]]) {
-        const option = document.createElement("option");
-        option.value = value; option.textContent = label;
-        if ((item.activeLow ? "low" : "high") === value) option.selected = true;
-        level.appendChild(option);
-      }
+      for (const [label, value] of [["verso GND", "low"], ["verso 3V3", "high"]]) level.appendChild(new Option(label, value));
+      level.value = item.activeLow ? "low" : "high";
       level.addEventListener("change", () => { item.activeLow = level.value === "low"; });
-      levelCell.appendChild(level);
-      row.appendChild(levelCell);
-
-      const debounceCell = document.createElement("td");
-      debounceCell.appendChild(numberInput(item.debounceMs, 5, 2000, 5, (value) => { item.debounceMs = value; }));
-      row.appendChild(debounceCell);
-
-      // Notifica allo scatto: la invia il portale, qui si sceglie se e con che testo.
-      // Si sincronizza con il cloud nei due sensi.
-      const notifyCell = document.createElement("td");
-      const notify = document.createElement("input");
-      notify.type = "checkbox";
-      notify.checked = Boolean(item.notifyOnChange);
-      notify.addEventListener("change", () => { item.notifyOnChange = notify.checked; });
-      notifyCell.appendChild(notify);
-      row.appendChild(notifyCell);
-      row.appendChild(inputCell(item.notifyText || "", (value) => { item.notifyText = value; },
-        "Vuoto = testo predefinito"));
-
-      const sequence = (state.config.sequences || []).find((entry) => entry.id === item.sequenceId);
-      row.appendChild(el("td", "muted", sequence ? sequence.name : "— dal Controllo —"));
+      cell(level);
+      cell(numberInput(item.debounceMs, 5, 2000, 5, (value) => { item.debounceMs = value; }));
       table.appendChild(row);
     });
   }
 
-  // Configurazione → Ingressi: nome, stanza, preferito e sequenza da avviare.
-  function renderInputsAssign() {
-    const table = $("inputs-assign");
-    if (!table) return;
-    table.innerHTML = "";
+  // Configurazione: cosa fa ogni ingresso. Un posto solo, spento finché non serve.
+  function renderInputs() {
+    const container = $("inputs-list");
+    container.innerHTML = "";
     const inputs = (state.config && state.config.inputs) || [];
-    if (!inputs.length) {
-      table.appendChild(el("p", "muted", "Nessun ingresso disponibile."));
-      return;
-    }
-
-    const header = document.createElement("tr");
-    for (const label of ["#", "Nome", "Stanza", "Preferito", "Sequenza", "Stato"]) {
-      header.appendChild(el("th", null, label));
-    }
-    table.appendChild(header);
-
     inputs.forEach((item, index) => {
-      const row = document.createElement("tr");
-      const disabled = !item.enabled;
-      row.appendChild(el("td", "mono", String(index + 1) + (disabled ? " ✕" : "")));
-      row.appendChild(inputCell(item.name, (value) => { item.name = value; }));
-      row.appendChild(inputCell(item.room || "Senza stanza", (value) => { item.room = value; }));
-
-      const favoriteCell = document.createElement("td");
-      const star = iconButton("star", "ghost", "icon-star" + (item.favorite ? " active" : ""), "Preferito");
-      star.addEventListener("click", () => {
-        item.favorite = !item.favorite;
-        renderInputsAssign();
-      });
-      favoriteCell.appendChild(star);
-      row.appendChild(favoriteCell);
-
-      const sequenceCell = document.createElement("td");
-      const select = document.createElement("select");
-      const none = document.createElement("option");
-      none.value = ""; none.textContent = "— nessuna —";
-      select.appendChild(none);
-      for (const sequence of state.config.sequences || []) {
-        const option = document.createElement("option");
-        option.value = sequence.id;
-        option.textContent = sequence.name;
-        if (item.sequenceId === sequence.id) option.selected = true;
-        select.appendChild(option);
+      if (item.gpio < 0 && hasFeature("fixedPins")) return;  // sulla scheda non c'è
+      const live = ((state.status && state.status.inputs) || []).find((entry) => entry.index === index) || {};
+      const box = el("div", "board");
+      const head = el("div", "board-head");
+      head.style.marginBottom = item.enabled && !live.panel ? "" : "0";
+      head.appendChild(el("strong", null, item.name || "Ingresso " + (index + 1)));
+      box.appendChild(head);
+      container.appendChild(box);
+      if (live.panel) {
+        head.appendChild(el("span", "muted", "comanda il termostato sul display"));
+        return;
       }
-      select.value = item.sequenceId || "";
-      select.addEventListener("change", () => { item.sequenceId = select.value; });
-      sequenceCell.appendChild(select);
-      row.appendChild(sequenceCell);
+      const toggle = (parent, label, checked, onChange) => {
+        const row = el("div", "switch");
+        row.style.marginBottom = "0";
+        const input = document.createElement("input");
+        input.type = "checkbox"; input.checked = Boolean(checked);
+        input.id = "input-" + index + "-" + label.toLowerCase().replace(/\W+/g, "-");
+        const text = el("label", null, label);
+        text.htmlFor = input.id;
+        input.addEventListener("change", () => { onChange(input.checked); renderInputs(); });
+        row.appendChild(input); row.appendChild(text);
+        parent.appendChild(row);
+      };
+      toggle(head, "In uso", item.enabled, (value) => { item.enabled = value; });
+      if (!item.enabled) return;
 
-      const live = ((state.status && state.status.inputs) || []).find((entry) => entry.index === index);
-      row.appendChild(el("td", "muted", disabled ? "disattivato in Sistema"
-        : ("GPIO " + item.gpio + (live ? " · " + live.triggerCount + " attivazioni" : ""))));
-      table.appendChild(row);
+      const fields = el("div", "fields");
+      fields.appendChild(textField("Nome", item.name, (value) => { item.name = value; }));
+      fields.appendChild(textField("Stanza", item.room || "Senza stanza", (value) => { item.room = value; }));
+      fields.appendChild(selectField("Quando scatta avvia",
+        [["— niente —", ""]].concat((state.config.sequences || []).map((sequence) => [sequence.name, sequence.id])),
+        item.sequenceId || "", (value) => { item.sequenceId = value; }));
+      if (item.notifyOnChange) {
+        const text = textField("Testo dell'avviso", item.notifyText || "", (value) => { item.notifyText = value; });
+        text.querySelector("input").placeholder = (item.name || "Ingresso") + ": attivato";
+        fields.appendChild(text);
+      }
+      box.appendChild(fields);
+      const row = el("div", "row");
+      row.style.columnGap = "1.5rem";
+      toggle(row, "Avvisami quando scatta", item.notifyOnChange, (value) => { item.notifyOnChange = value; });
+      toggle(row, "Fra i preferiti", item.favorite, (value) => { item.favorite = value; });
+      if (live.triggerCount) row.appendChild(el("span", "muted", live.triggerCount === 1 ? "scattato 1 volta" : "scattato " + live.triggerCount + " volte"));
+      box.appendChild(row);
     });
   }
 
@@ -2199,23 +2318,20 @@
     if (!kv) return;
     kv.innerHTML = "";
     if (!rtc) return;
-    const rows = [
-      ["Stato", !rtc.enabled ? "disabilitato" : (rtc.present ? "collegato" : "non risponde")],
-      ["Ora sull'RTC", rtc.time || (rtc.timeValid ? "—" : "non impostata (batteria?)")],
-      ["Temperatura chip", rtc.present ? Number(rtc.temperature || 0).toFixed(1) + " °C" : "—"],
-      ["Pin", "SDA " + rtc.sda + " · SCL " + rtc.scl + " · 0x" + Number(rtc.address).toString(16).toUpperCase()],
-    ];
+    const rows = [["Ora del gateway", state.system && state.system.timeSynced ? state.system.time.replace("T", " ") : "da impostare"]];
+    if (rtc.enabled) rows.push(["Orologio DS3231", rtc.present ? (rtc.time ? rtc.time.replace("T", " ") : "ora da impostare") : "non risponde"]);
     for (const [key, value] of rows) {
       kv.appendChild(el("dt", null, key));
       kv.appendChild(el("dd", null, String(value)));
     }
   }
 
-  async function rtcAction(action, extra) {
+  async function setClock() {
+    const now = new Date();
+    const time = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
     try {
-      const data = await api("/api/system/rtc", { method: "POST", body: Object.assign({ action }, extra || {}) });
-      renderRtcStatus(data.rtc);
-      toast("Orologio aggiornato: " + (data.time || ""));
+      await api("/api/system/rtc", { method: "POST", body: { action: "set", time } });
+      toast("Ora impostata");
       await loadSystem();
     } catch (error) {
       toast(error.message, true);
@@ -2260,132 +2376,153 @@
     }
   }
 
+  // Quello che si salva col pulsante in fondo. Aspetto, WiFi, portale e colori delle stanze si
+  // applicano da soli appena si scelgono, e qui non ci sono.
   function collectConfig() {
     const config = state.config;
-    config.device.name = $("cfg-name").value;
-    delete config.device.id;  // l'UUID non si modifica
-
-    config.mqtt.enabled = $("cfg-mqtt-enabled").checked;
-    config.mqtt.host = $("cfg-mqtt-host").value;
-    config.mqtt.port = Number($("cfg-mqtt-port").value);
-    config.mqtt.username = $("cfg-mqtt-user").value;
-    config.mqtt.baseTopic = $("cfg-mqtt-base").value;
-    config.mqtt.discoveryPrefix = $("cfg-mqtt-prefix").value;
-    config.mqtt.stateIntervalSec = Number($("cfg-mqtt-interval").value);
-    config.mqtt.discovery = $("cfg-mqtt-discovery").checked;
-    if ($("cfg-mqtt-pass").value) config.mqtt.password = $("cfg-mqtt-pass").value;
-    else delete config.mqtt.password;
-
-    // Identita' e chiave le assegna il portale: non si toccano da qui.
-    delete config.cloud.instanceId;
-    delete config.cloud.key;
-    delete config.cloud.code;
-    config.cloud.host = $("cfg-cloud-host").value;
-    config.cloud.port = Number($("cfg-cloud-port").value) || 7700;
-    config.cloud.heartbeatSec = Number($("cfg-cloud-heartbeat").value);
-    config.cloud.transport = $("cfg-cloud-transport").value === "usr" ? "usr" : "tcp";
-    config.cloud.usr = {
-      tx: Number($("cfg-usr-tx").value),
-      rx: Number($("cfg-usr-rx").value),
-      de: Number($("cfg-usr-de").value),
-      baud: Number($("cfg-usr-baud").value),
+    const number = (id) => Number($(id).value);
+    const withPassword = (section, id, key = "password") => {
+      if ($(id).value) section[key] = $(id).value;  // vuota = resta quella salvata
+      return section;
     };
-
-    config.bus.tx = Number($("cfg-bus-tx").value);
-    config.bus.rx = Number($("cfg-bus-rx").value);
-    config.bus.de = Number($("cfg-bus-de").value);
-    config.bus.baud = Number($("cfg-bus-baud").value);
-    config.bus.timeoutMs = Number($("cfg-bus-timeout").value);
-    config.bus.retries = Number($("cfg-bus-retries").value);
-    config.bus.pollIntervalSec = Number($("cfg-bus-poll").value);
-
-    config.email = config.email || {};
-    config.email.enabled = $("cfg-email-enabled").checked;
-    config.email.host = $("cfg-email-host").value;
-    config.email.port = Number($("cfg-email-port").value);
-    config.email.security = $("cfg-email-security").value;
-    config.email.username = $("cfg-email-user").value;
-    config.email.from = $("cfg-email-from").value;
-    config.email.fromName = $("cfg-email-fromname").value;
-    config.email.recipients = $("cfg-email-to").value;
-    // Password vuota = si tiene quella già salvata sul dispositivo.
-    if ($("cfg-email-pass").value) config.email.password = $("cfg-email-pass").value;
-    else delete config.email.password;
-
-    config.network.hostname = $("cfg-hostname").value;
-    config.network.ethEnabled = $("cfg-eth-enabled").checked;
-    config.network.dhcp = $("cfg-dhcp").checked;
-    config.network.ip = $("cfg-ip").value;
-    config.network.gateway = $("cfg-gateway").value;
-    config.network.subnet = $("cfg-subnet").value;
-    config.network.dns1 = $("cfg-dns1").value;
-    config.network.wifiSsid = $("cfg-wifi-ssid").value;
-    if ($("cfg-wifi-pass").value) config.network.wifiPassword = $("cfg-wifi-pass").value;
-    else delete config.network.wifiPassword;
-    config.network.apSsid = $("cfg-ap-ssid").value;
-    if ($("cfg-ap-pass").value) config.network.apPassword = $("cfg-ap-pass").value;
-    else delete config.network.apPassword;
-    config.network.apFallback = $("cfg-ap-fallback").checked;
-
-    config.ntp.enabled = $("cfg-ntp-enabled").checked;
-    config.ntp.server = $("cfg-ntp-server").value;
-    config.ntp.tz = $("cfg-ntp-tz").value;
-
-    config.inputs = config.inputs || [];
-
-    config.rtc = config.rtc || {};
-    config.rtc.enabled = $("cfg-rtc-enabled").checked;
-    config.rtc.sda = Number($("cfg-rtc-sda").value);
-    config.rtc.scl = Number($("cfg-rtc-scl").value);
-    config.rtc.address = Number($("cfg-rtc-address").value);
-
-    config.auth.enabled = $("cfg-auth-enabled").checked;
-    config.auth.username = $("cfg-auth-user").value;
-    if ($("cfg-auth-pass").value) config.auth.password = $("cfg-auth-pass").value;
-    else delete config.auth.password;
-    if ($("cfg-system-pass").value) config.auth.systemPassword = $("cfg-system-pass").value;
-    else delete config.auth.systemPassword;
-
-    return config;
+    return {
+      device: { name: $("cfg-name").value },
+      boards: config.boards || [],
+      sequences: config.sequences || [],
+      inputs: config.inputs || [],
+      power: { battery: $("cfg-power-battery").checked, notify: $("cfg-power-notify").checked },
+      display: {
+        showThermostat: segValue("cfg-display-mode") === "thermostat",
+        thermostat: $("cfg-display-thermostat").value || (config.display && config.display.thermostat) || "",
+      },
+      mqtt: withPassword({
+        enabled: $("cfg-mqtt-enabled").checked,
+        host: $("cfg-mqtt-host").value.trim(),
+        port: number("cfg-mqtt-port"),
+        username: $("cfg-mqtt-user").value,
+        baseTopic: $("cfg-mqtt-base").value,
+        discoveryPrefix: $("cfg-mqtt-prefix").value,
+        stateIntervalSec: number("cfg-mqtt-interval"),
+        discovery: $("cfg-mqtt-discovery").checked,
+      }, "cfg-mqtt-pass"),
+      bus: {
+        tx: number("cfg-bus-tx"), rx: number("cfg-bus-rx"), de: number("cfg-bus-de"),
+        baud: number("cfg-bus-baud"), timeoutMs: number("cfg-bus-timeout"),
+        retries: number("cfg-bus-retries"), pollIntervalSec: number("cfg-bus-poll"),
+      },
+      rtc: {
+        enabled: $("cfg-rtc-enabled").checked,
+        sda: number("cfg-rtc-sda"), scl: number("cfg-rtc-scl"), address: number("cfg-rtc-address"),
+      },
+      ntp: { enabled: $("cfg-ntp-enabled").checked, server: $("cfg-ntp-server").value, tz: $("cfg-ntp-tz").value },
+      network: withPassword({
+        hostname: $("cfg-hostname").value,
+        ethEnabled: $("cfg-eth-enabled").checked,
+        dhcp: $("cfg-dhcp").checked,
+        ip: $("cfg-ip").value, gateway: $("cfg-gateway").value,
+        subnet: $("cfg-subnet").value, dns1: $("cfg-dns1").value,
+        apSsid: $("cfg-ap-ssid").value,
+        apFallback: $("cfg-ap-fallback").checked,
+      }, "cfg-ap-pass", "apPassword"),
+      auth: withPassword(withPassword({
+        enabled: $("cfg-auth-enabled").checked,
+        username: $("cfg-auth-user").value,
+      }, "cfg-auth-pass"), "cfg-system-pass", "systemPassword"),
+      email: withPassword({
+        enabled: $("cfg-email-enabled").checked,
+        host: $("cfg-email-host").value.trim(),
+        port: number("cfg-email-port"),
+        security: $("cfg-email-security").value,
+        username: $("cfg-email-user").value,
+        from: $("cfg-email-from").value,
+        fromName: $("cfg-email-fromname").value,
+        recipients: $("cfg-email-to").value,
+      }, "cfg-email-pass"),
+    };
   }
 
-  async function saveConfig(hintId) {
-    const button = hintId === "save-system-hint" ? $("btn-save-system") : $("btn-save");
+  async function saveConfig() {
+    const button = $("btn-save");
     button.disabled = true;
     try {
       const data = await api("/api/config", { method: "PUT", body: collectConfig() });
-      $(hintId).textContent = "Salvata (revisione " + data.revision + ")";
       toast(data.restartRequired
-        ? "Salvata: riavvia il dispositivo per applicare le impostazioni di rete"
-        : "Configurazione salvata");
-      await loadConfig();
+        ? "Salvato: riavvia il dispositivo (in Sistema) per applicare le impostazioni di rete"
+        : "Salvato");
       await loadStatus(false);
+      await loadConfig();
+      await loadMeta();
+      return true;
     } catch (error) {
-      $(hintId).textContent = "";
       toast(error.message, true);
+      return false;
     } finally {
       button.disabled = false;
     }
   }
 
-  // Con il modulo USR non serve l'indirizzo del portale: lo conosce il modulo.
-  function updateCloudTransport() {
-    const usr = $("cfg-cloud-transport").value === "usr";
+  async function saveTheme(theme) {
+    applyTheme(theme);
+    if (state.meta) state.meta.theme = theme;
+    try {
+      await api("/api/config", { method: "PUT", body: { ui: { theme } } });
+      if (state.config) state.config.ui = { theme };
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+
+  // ------------------------------------------------------------------- portale
+
+  function cloudForm() {
+    return {
+      transport: segValue("cfg-cloud-transport") === "usr" ? "usr" : "tcp",
+      host: $("cfg-cloud-host").value.trim(),
+      usr: {
+        tx: Number($("cfg-usr-tx").value), rx: Number($("cfg-usr-rx").value),
+        de: Number($("cfg-usr-de").value), baud: Number($("cfg-usr-baud").value),
+      },
+    };
+  }
+
+  function fillCloudForm() {
+    const cloud = state.config.cloud || {};
+    const usr = cloud.usr || {};
+    setSeg("cfg-cloud-transport", cloud.transport === "usr" ? "usr" : "tcp");
+    // La porta si scrive solo se non è quella di sempre.
+    $("cfg-cloud-host").value = (cloud.host || "") + (cloud.host && cloud.port && cloud.port !== 7700 ? ":" + cloud.port : "");
+    $("cfg-usr-tx").value = usr.tx ?? 1;
+    $("cfg-usr-rx").value = usr.rx ?? 3;
+    $("cfg-usr-de").value = usr.de ?? -1;
+    $("cfg-usr-baud").value = usr.baud || 9600;
+    state.cloudSaved = JSON.stringify(cloudForm());
+    updateCloudForm();
+  }
+
+  // Col modulo DR154 l'indirizzo del portale lo conosce il modulo. Il pulsante c'è solo se
+  // serve: per collegarsi, o per applicare quello che si è cambiato.
+  function updateCloudForm() {
+    const usr = segValue("cfg-cloud-transport") === "usr";
+    const enabled = Boolean(state.config && state.config.cloud && state.config.cloud.enabled);
     $("cloud-usr-panel").classList.toggle("hidden", !usr);
     $("cloud-portal-field").classList.toggle("hidden", usr);
+    $("btn-cloud-connect").textContent = enabled ? "Applica" : "Collega";
+    $("btn-cloud-connect").classList.toggle("hidden", enabled && JSON.stringify(cloudForm()) === state.cloudSaved);
+    $("btn-cloud-disconnect").classList.toggle("hidden", !enabled);
   }
 
   // Stato del collegamento col portale, in parole: cosa sta succedendo e cosa fare.
   function renderCloudState(cloud) {
     if (!cloud) return;
+    state.cloud = cloud;
     $("cloud-code").textContent = cloud.code || "ESP-······";
     const dot = $("cloud-dot");
     const link = cloud.link || {};
     const via = cloud.transport === "usr" ? "il modulo DR154" : (cloud.host || "il portale");
     const states = {
-      off: ["", "Non collegato", "Scrivi l'indirizzo del portale e premi Collega."],
+      off: ["", "Non collegato", "Scegli come si collega e premi Collega: il gateway comparirà nel portale fra i dispositivi in attesa."],
       connecting: ["warn", "Collegamento…", link.lastError ? "Ultimo tentativo: " + link.lastError : "Mi collego a " + via + "…"],
-      pending: ["warn", "In attesa", "Collegato. Nel portale: Gestisci → Dispositivi → Aggiungi dispositivo, e scegli " + (cloud.code || "questo gateway") +
+      pending: ["warn", "In attesa", "Nel portale: Gestisci → Dispositivi → Aggiungi dispositivo, e scegli " + (cloud.code || "questo gateway") +
         (cloud.transport === "usr" ? " (compare con l'IMEI del modulo)." : ".")],
       paired: ["on", "Collegato", "Fa parte di \"" + (cloud.instanceName || cloud.instanceId) + "\". Le notifiche le manda il portale."],
       denied: ["off", "Rifiutato", cloud.lastError || "Il portale ha rifiutato il collegamento."],
@@ -2394,7 +2531,6 @@
     dot.className = "dot" + (cls ? " " + cls : "");
     $("cloud-state").textContent = label;
     $("cloud-state-hint").textContent = hint;
-    $("btn-cloud-disconnect").disabled = !cloud.enabled;
   }
 
   async function loadCloudStatus() {
@@ -2534,14 +2670,13 @@
 
     if (device.stage === "ready") {
       const edits = state.zigbeeEdits.get(device.ieee) || {};
-      const save = el("button", "small primary", "Salva dispositivo");
-      save.disabled = !Object.keys(edits).length;
+      const save = el("button", "small primary" + (Object.keys(edits).length ? "" : " hidden"), "Salva dispositivo");
       const edit = (key, value) => {
         if (value === device[key]) delete edits[key];
         else edits[key] = value;
         if (Object.keys(edits).length) state.zigbeeEdits.set(device.ieee, edits);
         else state.zigbeeEdits.delete(device.ieee);
-        save.disabled = !Object.keys(edits).length;
+        save.classList.toggle("hidden", !Object.keys(edits).length);
       };
       const fields = el("div", "fields");
       const field = (label, type, key, limits) => {
@@ -2608,6 +2743,7 @@
     try {
       const fresh = ((await api("/api/config")).boards || []).filter((board) => board.zigbee);
       if (!state.config) return;
+      const dirty = isDirty();
       const known = new Map((state.config.boards || []).map((board) => [board.id, board]));
       const merged = fresh.map((board) => {
         const mine = known.get(board.id);
@@ -2625,6 +2761,8 @@
       renderBoards();
       renderSequences();
       renderRoomColors();
+      if (!dirty) state.saved = JSON.stringify(collectConfig());
+      updateSaveBar();
     } finally {
       mergeZigbeeBoards.running = false;
     }
@@ -2651,8 +2789,10 @@
 
   // -------------------------------------------------------------------- WiFi
 
-  async function scanWifi(button) {
+  async function scanWifi() {
+    const button = $("btn-wifi-scan");
     button.disabled = true;
+    button.textContent = "Cerco…";
     try {
       const data = await api("/api/wifi/scan");
       // La stessa rete arriva da più ripetitori: si tiene il segnale migliore.
@@ -2660,44 +2800,45 @@
       for (const network of (data.networks || []).sort((a, b) => b.rssi - a.rssi)) {
         if (network.ssid && !networks.some((item) => item.ssid === network.ssid)) networks.push(network);
       }
-      const list = $("wifi-list");
-      list.innerHTML = "";
-      const buttons = $("setup-networks");
+      const buttons = $("wifi-networks");
       buttons.innerHTML = "";
       for (const network of networks) {
-        const option = document.createElement("option");
-        option.value = network.ssid;
-        option.label = network.ssid + " (" + network.rssi + " dBm)";
-        list.appendChild(option);
         const pick = el("button", "small", network.ssid);
         pick.title = network.rssi + " dBm" + (network.secure ? "" : " · rete aperta");
-        pick.addEventListener("click", () => { $("setup-ssid").value = network.ssid; $("setup-pass").focus(); });
+        pick.addEventListener("click", () => { $("wifi-ssid").value = network.ssid; $("wifi-pass").focus(); });
         buttons.appendChild(pick);
       }
-      return networks.length;
+      if (!networks.length) toast("Nessuna rete trovata", true);
+    } catch (error) {
+      toast(error.message, true);
     } finally {
       button.disabled = false;
+      button.textContent = "Cerca reti";
     }
   }
 
-  async function setupConnect() {
-    const ssid = $("setup-ssid").value.trim();
+  async function connectWifi() {
+    const ssid = $("wifi-ssid").value.trim();
     if (!ssid) { toast("Scegli una rete WiFi", true); return; }
-    const button = $("btn-setup-connect");
-    const hint = $("setup-hint");
+    const button = $("btn-wifi-connect");
+    const hint = $("wifi-hint");
+    const setup = Boolean(state.meta && state.meta.network && state.meta.network.interface === "hotspot");
     button.disabled = true;
     hint.textContent = "Collegamento a " + ssid + " in corso, può servire qualche decina di secondi…";
     const done = (ip, hostname) => {
-      hint.textContent = "Collegato a " + ssid + ". Riporta il telefono o il computer su quella rete e apri http://" + ip + " oppure http://" + hostname;
+      hint.textContent = "Collegato a " + ssid + ". " + (setup ? "Riporta il telefono o il computer su quella rete e apri" : "Il gateway risponde su") +
+        " http://" + ip + " oppure http://" + hostname;
+      $("wifi-pass").value = "";
+      state.wifiOpen = false;
       if (state.config) state.config.network.wifiSsid = ssid;
-      $("cfg-wifi-ssid").value = ssid;
+      loadMeta().catch(() => {});
     };
     try {
       const response = await fetch("/api/wifi/connect", {
         method: "POST",
         headers: Object.assign({ "Content-Type": "application/json" },
           state.token ? { Authorization: "Bearer " + state.token } : {}),
-        body: JSON.stringify({ ssid, password: $("setup-pass").value }),
+        body: JSON.stringify({ ssid, password: $("wifi-pass").value }),
       });
       const data = await response.json();
       if (!response.ok) throw Object.assign(new Error(data.error || "Collegamento non riuscito"), { answered: true });
@@ -2712,10 +2853,24 @@
         hint.textContent = "Verifico il collegamento…";
         const network = await waitForWifi(ssid);
         if (network) done(network.ip, network.hostname);
-        else hint.textContent = "Non riesco più a parlare col dispositivo: guarda sul suo display se mostra l'indirizzo della rete di casa.";
+        else hint.textContent = "Non riesco più a parlare col gateway: " + (hasFeature("display")
+          ? "guarda sul suo display se mostra l'indirizzo della rete nuova." : "cercalo sulla rete nuova come http://" + (state.meta.hostname || "cerebro.local"));
       }
     } finally {
       button.disabled = false;
+    }
+  }
+
+  async function forgetWifi() {
+    if (!confirm("Dimenticare la rete WiFi? Dal prossimo riavvio il gateway non ci si collega più.")) return;
+    try {
+      await api("/api/config", { method: "PUT", body: { network: { wifiSsid: "" } } });
+      state.config.network.wifiSsid = "";
+      $("wifi-ssid").value = "";
+      renderWifi();
+      toast("Rete dimenticata: vale dal prossimo riavvio");
+    } catch (error) {
+      toast(error.message, true);
     }
   }
 
@@ -2741,9 +2896,8 @@
     button.disabled = true;
     hint.textContent = "Invio in corso…";
     try {
-      await saveConfig("save-system-hint");
-      const to = $("email-test-to").value.trim();
-      const data = await api("/api/system/email/test", { method: "POST", body: to ? { to } : {} });
+      if (isDirty() && !(await saveConfig())) { hint.textContent = ""; return; }
+      const data = await api("/api/system/email/test", { method: "POST", body: {} });
       hint.textContent = "Inviata a " + (data.to || "destinatari configurati");
       toast("Email di prova inviata");
     } catch (error) {
@@ -2756,45 +2910,36 @@
 
   async function connectCloud() {
     const button = $("btn-cloud-connect");
-    const hint = $("cloud-claim-hint");
-    const viaUsr = $("cfg-cloud-transport").value === "usr";
-    const host = $("cfg-cloud-host").value.trim();
-    if (!viaUsr && !host) {
+    const form = cloudForm();
+    if (form.transport === "tcp" && !form.host) {
       toast("Scrivi l'indirizzo del portale", true);
       return;
     }
     button.disabled = true;
-    hint.textContent = "Collegamento…";
     try {
-      await api("/api/cloud/connect", {
-        method: "POST",
-        body: {
-          transport: viaUsr ? "usr" : "tcp",
-          host,
-          port: Number($("cfg-cloud-port").value) || 7700,
-          usr: {
-            tx: Number($("cfg-usr-tx").value), rx: Number($("cfg-usr-rx").value),
-            de: Number($("cfg-usr-de").value), baud: Number($("cfg-usr-baud").value),
-          },
-        },
-      });
-      hint.textContent = "";
+      await api("/api/cloud/connect", { method: "POST", body: form });
       toast("Collegamento avviato");
-      await loadConfig();
-      setTimeout(() => loadCloudStatus().catch(() => {}), 2500);
+      await reloadCloud();
     } catch (error) {
-      hint.textContent = "";
       toast(error.message, true);
     } finally {
       button.disabled = false;
     }
   }
 
+  // Solo la parte del portale: quello che si sta modificando altrove resta com'è.
+  async function reloadCloud() {
+    state.config.cloud = (await api("/api/config")).cloud;
+    fillCloudForm();
+    updateDependent();
+    await loadCloudStatus();
+  }
+
   async function disconnectCloud() {
     try {
       await api("/api/cloud/disconnect", { method: "POST" });
       toast("Scollegato dal portale");
-      await loadCloudStatus();
+      await reloadCloud();
     } catch (error) {
       toast(error.message, true);
     }
@@ -2862,8 +3007,13 @@
       ["Comandi scenario dal bus", (system.bus.triggerCount || 0) +
         (system.bus.lastTrigger ? " · ultimo AA" + String(system.bus.lastTrigger).padStart(2, "0") : "")],
     ];
+    const link = system.mqtt.cloud.link;
+    if (system.mqtt.cloud.enabled && link && link.transport === "usr") {
+      rows.push(["Linea del modulo DR154", link.repeated + " messaggi ripetuti · " + link.collisions + " scontri sul bus · " + link.lost + " persi"]);
+    }
     const hardware = system.hardware || {};
-    if (hardware.power) rows.push(["Alimentazione", hardware.power === "battery" ? "batteria" : "rete elettrica"]);
+    const power = powerState();
+    if (power) rows.push(["Alimentazione", power.text]);
     if (hardware.power) rows.push(["Temperatura scheda", typeof hardware.temperature === "number" ? hardware.temperature.toFixed(1) + " °C" : "sonda assente"]);
     for (const [key, value] of rows) {
       kv.appendChild(el("dt", null, key));
@@ -3083,46 +3233,43 @@
       openSequenceDialog(sequence);
     });
 
-    $("btn-save").addEventListener("click", () => saveConfig("save-hint"));
-    $("btn-save-system").addEventListener("click", () => saveConfig("save-system-hint"));
-    $("btn-reload-config").addEventListener("click", () => loadConfig().catch((error) => toast(error.message, true)));
+    $("btn-save").addEventListener("click", saveConfig);
+    $("btn-discard").addEventListener("click", () => loadConfig().catch((error) => toast(error.message, true)));
+    bindSeg("cfg-theme", saveTheme);
+    bindSeg("cfg-cloud-transport", updateCloudForm);
+    bindSeg("cfg-display-mode", renderDisplayChoice);
+    $("panel-cloud").addEventListener("input", updateCloudForm);
+    $("cfg-cloud-host").addEventListener("keydown", (event) => { if (event.key === "Enter") connectCloud(); });
     $("btn-cloud-connect").addEventListener("click", connectCloud);
     $("btn-cloud-disconnect").addEventListener("click", disconnectCloud);
     $("btn-email-test").addEventListener("click", testEmail);
-    $("cfg-cloud-transport").addEventListener("change", updateCloudTransport);
+    $("btn-rtc-set").addEventListener("click", setClock);
 
-    for (const id of ["btn-scan", "btn-setup-scan"]) {
-      $(id).addEventListener("click", async () => {
-        try {
-          toast((await scanWifi($(id))) + " reti trovate");
-        } catch (error) {
-          toast(error.message, true);
-        }
-      });
-    }
-    $("btn-setup-connect").addEventListener("click", setupConnect);
-    $("setup-pass").addEventListener("keydown", (event) => { if (event.key === "Enter") setupConnect(); });
+    // Dopo ogni gesto, anche nelle finestre di profili e sequenze, si guarda se è cambiato
+    // qualcosa: la barra per salvare compare e sparisce da sola.
+    const changed = () => {
+      clearTimeout(changed.timer);
+      changed.timer = setTimeout(() => {
+        if (!state.config) return;
+        updateDependent();
+        updateSaveBar();
+      }, 60);
+    };
+    for (const type of ["input", "change", "click"]) document.addEventListener(type, changed);
+    window.addEventListener("beforeunload", (event) => { if (isDirty()) event.preventDefault(); });
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme());
+
+    $("btn-wifi-change").addEventListener("click", () => { state.wifiOpen = true; renderWifi(); scanWifi(); });
+    $("btn-wifi-forget").addEventListener("click", forgetWifi);
+    $("btn-wifi-scan").addEventListener("click", scanWifi);
+    $("btn-wifi-connect").addEventListener("click", connectWifi);
+    $("wifi-pass").addEventListener("keydown", (event) => { if (event.key === "Enter") connectWifi(); });
 
     $("btn-zb-pair").addEventListener("click", () => zigbeeAction("pair", { seconds: 180 }));
     $("btn-zb-stop").addEventListener("click", () => zigbeeAction("pair", { seconds: 0 }));
     $("btn-zb-reset").addEventListener("click", async () => {
       if (!confirm("Rifare la rete Zigbee da zero? Tutti i dispositivi vanno abbinati di nuovo e le loro schede, con stanze e profili, vengono eliminate.")) return;
       if (await zigbeeAction("reset", {}, "Rete Zigbee in ricostruzione")) await mergeZigbeeBoards().catch(() => {});
-    });
-
-    $("btn-wifi-connect").addEventListener("click", async () => {
-      $("btn-wifi-connect").disabled = true;
-      try {
-        const data = await api("/api/wifi/connect", {
-          method: "POST",
-          body: { ssid: $("cfg-wifi-ssid").value, password: $("cfg-wifi-pass").value },
-        });
-        toast("Connesso: " + data.ip + " · " + data.hostname);
-      } catch (error) {
-        toast(error.message, true);
-      } finally {
-        $("btn-wifi-connect").disabled = false;
-      }
     });
 
     $("btn-frame").addEventListener("click", async () => {
@@ -3306,7 +3453,7 @@
       }
       $("profile-dialog").close();
       renderBoards();
-      toast("Profilo aggiornato: ricordati di salvare");
+      toast("Profilo pronto: premi Salva per applicarlo");
     });
 
     $("sequence-close").addEventListener("click", () => $("sequence-dialog").close());
@@ -3346,7 +3493,7 @@
       }
       $("sequence-dialog").close();
       renderSequences();
-      toast("Sequenza aggiornata: ricordati di salvare");
+      toast("Sequenza pronta: premi Salva per applicarla");
     });
   }
 
@@ -3364,6 +3511,7 @@
         if (response.ok) {
           const data = await response.json();
           $("ota-status").textContent = "Aggiornato alla versione " + (data.firmware || "") + ": ricarico…";
+          state.saved = "";  // niente domande sulle modifiche non salvate
           setTimeout(() => location.reload(), 1200);
           return;
         }
@@ -3384,7 +3532,7 @@
       // Dall'hotspot si entra per configurare, non per comandare.
       const setup = state.meta.apMode && !(state.meta.network && state.meta.network.interface !== "hotspot");
       setView(setup ? "config" : state.view);
-      if (setup) scanWifi($("btn-setup-scan")).catch(() => {});
+      if (setup) scanWifi();
       await loadStatus(false);
     } catch (error) {
       toast(error.message, true);

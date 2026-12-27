@@ -12,17 +12,19 @@ namespace mqtt {
 void begin();
 void loop();
 
-// Da chiamare dopo un cambio di configurazione: riavvia i client e ripubblica discovery/config.
-void reload();
+// Da chiamare dopo un cambio di configurazione del broker o del portale: rifanno il
+// collegamento e ripubblicano discovery e configurazione.
+void reloadLocal();
+void reloadCloud();
 // Ripubblica la discovery di Home Assistant se il broker e' collegato (se no lo fa il collegamento).
 void refreshDiscovery();
 
 // Forza la pubblicazione degli stati (usata dopo i comandi dalla UI).
 void publishStates();
 
-// Notifica al portale lo scatto di un ingresso: e' il cloud a inviare la
-// notifica vera (push/Telegram), il gateway pubblica solo l'evento.
-void publishInputEvent(size_t index);
+// Evento da notificare (JSON): e' il portale a mandare la notifica vera. Resta in coda
+// finche' il portale non lo conferma. Decide notifier quando usarlo.
+void publishEvent(const String &payload);
 
 // Ripubblica subito la configurazione sul portale. Da chiamare dopo una modifica
 // locale che il cloud rispecchia (preferiti, ingressi): senza questo il portale

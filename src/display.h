@@ -8,5 +8,7 @@ namespace display {
 void begin();
 void loop();
 bool present();
+// Ridisegna subito, senza aspettare il prossimo giro.
+void refresh();
 
 }  // namespace display

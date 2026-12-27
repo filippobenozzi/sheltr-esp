@@ -22,10 +22,10 @@ uint8_t glyphColumn(char c, int x) {
 }
 
 // Un testo piu' lungo della riga si mostra a pezzi, uno ogni 3 secondi.
-std::string fit(const std::string &text, unsigned tick) {
-  if (text.size() <= COLUMNS) return text;
-  const size_t parts = (text.size() + COLUMNS - 1) / COLUMNS;
-  return text.substr((tick % parts) * COLUMNS, COLUMNS);
+std::string fit(const std::string &text, unsigned tick, size_t columns = COLUMNS) {
+  if (text.size() <= columns) return text;
+  const size_t parts = (text.size() + columns - 1) / columns;
+  return text.substr((tick % parts) * columns, columns);
 }
 
 size_t centered(const std::string &text) { return (WIDTH - text.size() * 8) / 2; }
@@ -59,6 +59,65 @@ void centerTall(Canvas &out, size_t page, const std::string &text) {
   }
 }
 
+// Numero grande, 24 pixel di altezza: la temperatura si legge da lontano. Le cifre sono
+// disegnate a segmenti, piu' pulite del carattere normale ingrandito.
+size_t bigWidth(char c) { return c == '.' ? 9 : c == '1' ? 8 : c == '-' ? 14 : 19; }
+
+void bigChar(uint32_t (&columns)[WIDTH], size_t left, char c) {
+  constexpr int W = 16;
+  constexpr int H = 24;
+  constexpr int T = 4;  // spessore
+  const auto fill = [&](int x0, int x1, int y0, int y1) {
+    for (int x = x0; x < x1; x++) {
+      if (left + static_cast<size_t>(x) >= WIDTH) continue;
+      for (int y = y0; y < y1; y++) columns[left + static_cast<size_t>(x)] |= 1UL << y;
+    }
+  };
+  if (c == '.') {
+    fill(1, 1 + T, H - T, H);
+    return;
+  }
+  if (c == '1') {
+    fill(0, T, 1, H - 1);
+    return;
+  }
+  if (c == '-') {
+    fill(0, 11, H / 2 - T / 2, H / 2 + T / 2);
+    return;
+  }
+  // Segmenti: alto, alto destra, basso destra, basso, basso sinistra, alto sinistra, centro.
+  static const uint8_t segments[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+  const uint8_t lit = segments[c - '0'];
+  const int middle = H / 2;
+  if (lit & 0x01) fill(1, W - 1, 0, T);
+  if (lit & 0x02) fill(W - T, W, 1, middle);
+  if (lit & 0x04) fill(W - T, W, middle, H - 1);
+  if (lit & 0x08) fill(1, W - 1, H - T, H);
+  if (lit & 0x10) fill(0, T, middle, H - 1);
+  if (lit & 0x20) fill(0, T, 1, middle);
+  if (lit & 0x40) fill(1, W - 1, middle - T / 2, middle + T / 2);
+}
+
+void centerBig(Canvas &out, size_t page, const std::string &text) {
+  size_t width = 0;
+  for (char c : text) width += bigWidth(c);
+  const size_t total = width + 8;  // piu' il simbolo dei gradi
+  size_t left = total < WIDTH ? (WIDTH - total) / 2 : 0;
+  uint32_t columns[WIDTH] = {};
+  for (char c : text) {
+    if (left < WIDTH) bigChar(columns, left, c);
+    left += bigWidth(c);
+  }
+  for (size_t x = 0; x < WIDTH; x++) {
+    const uint32_t lowered = columns[x] << 4;  // mezza riga piu' giu': non tocca ne' sopra ne' sotto
+    for (size_t i = 0; i < 4; i++) out.pages[page + i][x] = static_cast<uint8_t>(lowered >> (i * 8));
+  }
+  for (int x = 0; x < 8; x++) {
+    const size_t at = left + static_cast<size_t>(x);
+    if (at < WIDTH) out.pages[page][at] |= static_cast<uint8_t>(glyphColumn(DEGREE, x) << 4);
+  }
+}
+
 // Testo a sinistra e a destra della stessa riga.
 void split(Canvas &out, size_t page, const std::string &left, const std::string &right) {
   print(out, page, left, 0);
@@ -66,6 +125,39 @@ void split(Canvas &out, size_t page, const std::string &left, const std::string 
 }
 
 std::string clip(const std::string &text) { return text.substr(0, COLUMNS); }
+
+std::string degrees(float value) {
+  char text[16];
+  snprintf(text, sizeof(text), "%.1f", static_cast<double>(value));
+  return text;
+}
+
+void drawThermostat(const View &view, Canvas &out) {
+  // Il nome a sinistra (a pezzi, se e' lungo) e l'ora a destra.
+  split(out, 0, fit(plain(view.name), view.tick, COLUMNS - 6), view.hasTime ? view.time.substr(0, 5) : "");
+
+  if (view.hasRoom && view.room > -100 && view.room < 100) centerBig(out, 1, degrees(view.room));
+  else centerTall(out, 2, "--.-");
+
+  // Sopra i tasti: quello di sinistra abbassa, quello di destra alza.
+  const std::string value = view.on || view.pending ? "Set " + degrees(view.setpoint) + DEGREE : "SPENTO";
+  const size_t room = COLUMNS - 2;
+  const size_t before = value.size() < room ? (room - value.size()) / 2 : 0;
+  std::string line = "-" + std::string(before, ' ') + value.substr(0, room);
+  line.resize(COLUMNS - 1, ' ');
+  centerTall(out, 5, line + "+");
+
+  const std::string state = view.sending      ? "Invio..."
+                            : view.failed     ? "Non risponde"
+                            : view.pending    ? "Invio tra poco"
+                            : !view.reachable ? "Non collegato"
+                            : !view.on        ? ""
+                            : !view.running   ? "In pausa"
+                            : view.cooling    ? "Raffresca"
+                                              : "Riscalda";
+  const bool room4 = state.size() <= COLUMNS - 5;
+  split(out, 7, state, view.battery && view.hasBattery && room4 ? "BATT" : "");
+}
 
 std::string zigbeeLine(const View &view) {
   if (view.zigbeeState == "ready") {
@@ -103,6 +195,10 @@ std::string plain(const std::string &utf8) {
 
 void draw(const View &view, Canvas &out) {
   memset(&out, 0, sizeof(out));
+  if (view.thermostat && view.pairingLeft == 0) {
+    drawThermostat(view, out);
+    return;
+  }
   const std::string ssid = plain(view.ssid);
 
   split(out, 0, view.hasTime ? clip(view.date) : "Cerebro", view.hasTime ? clip(view.time) : "--:--");
@@ -139,7 +235,7 @@ void draw(const View &view, Canvas &out) {
     snprintf(text, sizeof(text), "%.1f%cC", static_cast<double>(view.temperature), DEGREE);
     temperature = text;
   }
-  split(out, 7, !view.hasMains ? "" : view.battery ? "BATTERIA" : "RETE", temperature);
+  split(out, 7, !view.hasMains ? "" : !view.battery ? "RETE" : view.hasBattery ? "BATTERIA" : "USB", temperature);
 }
 
 }  // namespace display

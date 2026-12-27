@@ -16,9 +16,14 @@
 // Il nome della net nello schema (GPx) e' quello della S3-Zero: su un altro modulo
 // montato sulla stessa impronta conta la posizione del pad, non il nome.
 #define SHELTR_HAS_ETHERNET 0
-#define SHELTR_HAS_USR_LINK 0  // le seriali sono gia' tutte occupate (RS485 e U6)
+// Il DR154 si collega al connettore bianco J6 sotto la USB di U1 (B, A, GND, +12V): e' lo
+// stesso RS485 delle schede (U3 e' l'unico transceiver), quindi niente pin ne' velocita' da
+// scegliere, e la linea si condivide.
+#define SHELTR_USR_ON_BUS 1
 #define SHELTR_HAS_ZIGBEE 1
 #define SHELTR_HAS_DISPLAY 1
+#define SHELTR_HAS_POWER_SENSE 1  // presenza rete (U5) e batteria di riserva
+#define SHELTR_FIXED_PINS 1       // collegamenti sullo stampato: non si configurano
 
 // Il MAX13487 riporta in ricezione anche quello che trasmette.
 #define SHELTR_BUS_ECHO 1
@@ -84,9 +89,11 @@
 
 // ------------------------------------------------------ LilyGO T-ETH-Lite S3
 #define SHELTR_HAS_ETHERNET 1
-#define SHELTR_HAS_USR_LINK 1
+#define SHELTR_USR_ON_BUS 0  // il DR154 ha una seriale sua, con i pin da indicare
 #define SHELTR_HAS_ZIGBEE 0
 #define SHELTR_HAS_DISPLAY 0
+#define SHELTR_HAS_POWER_SENSE 0
+#define SHELTR_FIXED_PINS 0
 #define SHELTR_BUS_ECHO 0
 
 // Pin map LilyGO T-ETH-Lite ESP32S3 (ESP32-S3-WROOM-1 N16R8 + W5500).

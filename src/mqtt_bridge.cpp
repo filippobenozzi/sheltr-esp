@@ -7,6 +7,7 @@
 #include "inputs.h"
 #include "json_utils.h"
 #include "net_manager.h"
+#include "power.h"
 #include "protocol.h"
 #include "sequences.h"
 #include "settings.h"
@@ -25,6 +26,7 @@ uint32_t g_nextLocalAttempt = 0;
 // ripeterla se il portale non risponde.
 uint32_t g_helloSession = 0;
 uint32_t g_nextHello = 0;
+uint32_t g_helloIntervalMs = 0;
 uint32_t g_nextPing = 0;
 // Il portale ci ha riconosciuti come gateway di una casa (in questa connessione).
 bool g_paired = false;
@@ -35,6 +37,9 @@ uint32_t g_publishedRevision = 0;
 // Stato pubblicato verso il portale: revisione già inviata, prossimo heartbeat e
 // pausa minima fra due invii dovuti a cambi di stato ravvicinati.
 uint32_t g_cloudPublishedRevision = 0;
+// Ogni quanto si rimanda comunque lo stato delle schede: il portale considera fuori linea
+// un gateway muto da una decina di minuti.
+constexpr uint32_t CLOUD_HEARTBEAT_MS = 300000;
 uint32_t g_nextCloudHeartbeat = 0;
 uint32_t g_nextCloudStatePublish = 0;
 bool g_discoveryPublished = false;
@@ -42,6 +47,9 @@ bool g_cloudConfigPublished = false;
 uint32_t g_localFailures = 0;
 String g_localError;
 String g_cloudError;
+// Ricerca dei moduli chiesta dal portale: un indirizzo a ogni giro, 0 = nessuna in corso.
+uint8_t g_scanNext = 0;
+uint8_t g_scanLast = 0;
 
 String boardSlug(const cfg::Board &board) { return cfg::slugify(board.id, "board"); }
 
@@ -59,13 +67,8 @@ String bridgeStatusTopic() { return cfg::config().mqtt.baseTopic + "/bridge/stat
 // Si parla col portale solo dopo che ci ha riconosciuti come gateway di una casa.
 bool cloudReady() { return g_paired && cloudlink::open(); }
 
-bool cloudPublishSub(const String &sub, const uint8_t *payload, size_t length, bool) {
-  if (!cloudReady()) return false;
-  return cloudlink::send(sub, payload, length);
-}
-
-bool cloudPublishSub(const String &sub, const String &payload, bool retain) {
-  return cloudPublishSub(sub, reinterpret_cast<const uint8_t *>(payload.c_str()), payload.length(), retain);
+void publishFrameToCloud(const uint8_t *frame) {
+  if (cloudReady()) cloudlink::send("pub", protocol::formatPayload(frame));
 }
 
 void publishLocal(const String &topic, const String &payload, bool retain) {
@@ -403,7 +406,6 @@ void cloudInstanceJson(JsonObject out) {
   out["protocolVersion"] = "1.6";
 
   JsonArray boards = out["boards"].to<JsonArray>();
-  JsonArray deviceList = out["devices"].to<JsonArray>();
   for (const cfg::Board &board : current.boards) {
     JsonObject item = boards.add<JsonObject>();
     item["id"] = board.id;
@@ -412,6 +414,7 @@ void cloudInstanceJson(JsonObject out) {
     item["kind"] = board.kind;
     item["channelStart"] = board.channelStart;
     item["channelEnd"] = board.channelEnd;
+    if (board.zigbee.length()) item["zigbee"] = true;
     JsonArray channels = item["channels"].to<JsonArray>();
     for (const cfg::Channel &channel : board.channels) {
       JsonObject entry = channels.add<JsonObject>();
@@ -423,16 +426,6 @@ void cloudInstanceJson(JsonObject out) {
       // Il profilo viaggia anche verso il portale: così una modifica fatta qui in
       // locale si riflette sul cloud (sincronizzazione bidirezionale).
       cfg::profileJson(channel.profile, board.kind, entry["profile"].to<JsonObject>());
-
-      JsonObject deviceEntry = deviceList.add<JsonObject>();
-      deviceEntry["id"] = cfg::entityId(board.id, channel.channel);
-      deviceEntry["kind"] = board.kind;
-      deviceEntry["boardId"] = board.id;
-      deviceEntry["boardName"] = board.name;
-      deviceEntry["address"] = board.address;
-      deviceEntry["channel"] = channel.channel;
-      deviceEntry["name"] = channel.name;
-      deviceEntry["room"] = channel.room;
     }
   }
 
@@ -442,13 +435,19 @@ void cloudInstanceJson(JsonObject out) {
     // Definizione completa (passi e orari): il portale la usa per l'editor.
     cfg::sequenceJson(sequence, sequences.add<JsonObject>());
   }
-  inputs::statusJson(out["inputs"].to<JsonArray>());
+  inputs::cloudJson(out["inputs"].to<JsonArray>());
 
   // Colori stanze assegnati: il portale li rispecchia (per quelli non assegnati
   // entrambi derivano lo stesso colore dal nome).
   JsonObject roomColors = out["roomColors"].to<JsonObject>();
   for (const auto &entry : current.roomColors) {
     roomColors[entry.first] = entry.second;
+  }
+
+  // Batteria di riserva e avviso: si impostano qui o dal portale.
+  if (power::available()) {
+    out["power"]["battery"] = current.power.battery;
+    out["power"]["notify"] = current.power.notify;
   }
 
   // Polling automatico delle schede: il portale lo mostra e lo puo' cambiare, il
@@ -459,7 +458,6 @@ void cloudInstanceJson(JsonObject out) {
   // imposta lui, e ce li rimanda.
   out["settingsRevision"] = current.cloud.settingsRevision;
 
-  out["payloadFormat"] = current.cloud.payloadFormat;
   out["updatedAt"] = devices::isoTimestamp();
 }
 
@@ -468,18 +466,16 @@ void publishCloudConfig() {
   JsonDocument doc(&SpiRamAllocator::instance());
   JsonObject root = doc.to<JsonObject>();
   cloudInstanceJson(root);
-  const size_t length = measureJson(doc);
-  // Il messaggio viene spezzato in trame dal codec: qui serve tutto insieme in
-  // memoria (la configurazione sta in PSRAM).
   String payload;
-  payload.reserve(length + 1);
+  payload.reserve(measureJson(doc) + 1);
   serializeJson(doc, payload);
-  if (!cloudlink::send("config", payload)) {
-    log_w("Configurazione non inviata al portale");
+  const size_t length = payload.length();
+  g_cloudConfigPublished = true;  // un messaggio che non puo' partire non si ritenta all'infinito
+  if (!cloudlink::send("config", std::move(payload))) {
+    log_w("Configurazione non inviata al portale (%u byte)", static_cast<unsigned>(length));
     return;
   }
-  g_cloudConfigPublished = true;
-  log_i("Configurazione inviata al portale (%u byte)", static_cast<unsigned>(length));
+  log_i("Configurazione per il portale: %u byte", static_cast<unsigned>(length));
 }
 
 void handleCloudCommand(const uint8_t *payload, unsigned int length) {
@@ -497,8 +493,7 @@ void handleCloudCommand(const uint8_t *payload, unsigned int length) {
   if (!protocol::extractHex(result.responseHex.c_str(), result.responseHex.length(), response)) {
     return;
   }
-  const String out = protocol::formatPayload(response, cfg::config().cloud.payloadFormat);
-  cloudPublishSub("pub", out, false);
+  publishFrameToCloud(response);
 }
 
 void onLocalMessage(char *topic, uint8_t *payload, unsigned int length) {
@@ -508,7 +503,14 @@ void onLocalMessage(char *topic, uint8_t *payload, unsigned int length) {
   handleLocalCommand(String(topic), value);
 }
 
-// Preferiti e profili orari impostati dal cloud: si applicano alla configurazione
+// La configurazione e' cambiata dal portale: gliela si rimanda, cosi' sa che e' stata scritta.
+void boardsChanged(bool readStates) {
+  if (g_local.connected()) publishDiscovery();
+  publishCloudConfig();
+  if (readStates) g_nextCloudHeartbeat = millis() + 1000;  // lo stato dei moduli nuovi
+}
+
+// Impostazioni decise dal cloud: si applicano alla configurazione
 // locale (che resta la fonte di verita' e li esegue anche a cloud irraggiungibile).
 void handleCloudSettings(const uint8_t *payload, unsigned int length) {
   JsonDocument doc;
@@ -517,14 +519,15 @@ void handleCloudSettings(const uint8_t *payload, unsigned int length) {
     log_w("Impostazioni cloud non valide: %s", error.c_str());
     return;
   }
+  const size_t before = cfg::config().boards.size();
   if (!cfg::applyCloudSettings(doc.as<JsonObjectConst>())) return;
   if (!cfg::save()) {
     log_w("Salvataggio impostazioni dal cloud fallito");
     return;
   }
   // I profili orari vengono riletti dalla configurazione a ogni giro di schedules::loop().
-  log_i("Impostazioni applicate dal cloud (preferiti/profili)");
-  publishCloudConfig();  // rimanda la config aggiornata al portale
+  log_i("Impostazioni applicate dal cloud");
+  boardsChanged(cfg::config().boards.size() != before);
 }
 
 // Azioni immediate richieste dal portale (avvio/stop sequenze): le esegue il gateway.
@@ -549,6 +552,19 @@ void handleCloudAction(const uint8_t *payload, unsigned int length) {
   if (action == "sequence.stop") {
     sequences::stopAll();
     log_i("Sequenze interrotte dal cloud");
+    return;
+  }
+  if (action == "board.remove") {
+    const String id = doc["id"].is<const char *>() ? String(doc["id"].as<const char *>()) : String();
+    if (!cfg::removeBoard(id)) return;
+    cfg::save();
+    log_i("Modulo '%s' tolto dal cloud", id.c_str());
+    boardsChanged(false);
+    return;
+  }
+  if (action == "bus.scan") {
+    g_scanNext = static_cast<uint8_t>(constrain(doc["from"] | 1, 1, 254));
+    g_scanLast = static_cast<uint8_t>(constrain(doc["to"] | 16, static_cast<int>(g_scanNext), 254));
   }
 }
 
@@ -556,22 +572,32 @@ void handleCloudAction(const uint8_t *payload, unsigned int length) {
 // e manda la risposta sul topic di risposta, che è esattamente ciò che il portale
 // interpreta per aggiornare le card, tenere il dispositivo "online" e inviare le
 // notifiche di cambio stato. Usata sia dall'heartbeat sia dopo un comando locale.
+void pollToCloud(uint8_t address) {
+  uint8_t frame[protocol::FRAME_LEN];
+  const uint8_t g[1] = {0};
+  protocol::build(address, protocol::CMD_POLL, g, 0, frame);
+  const devices::CommandResult result = devices::sendRawFrame(frame);
+  if (!result.ok || !result.responseHex.length()) return;
+  uint8_t response[protocol::FRAME_LEN];
+  if (!protocol::extractHex(result.responseHex.c_str(), result.responseHex.length(), response)) return;
+  publishFrameToCloud(response);
+}
+
 void publishCloudBoardStates() {
   if (!cloudReady()) return;
-  const cfg::Config &current = cfg::config();
-  for (uint8_t address : cfg::allAddresses()) {
-    uint8_t frame[protocol::FRAME_LEN];
-    const uint8_t g[1] = {0};
-    protocol::build(address, protocol::CMD_POLL, g, 0, frame);
-    const devices::CommandResult result = devices::sendRawFrame(frame);
-    if (!result.ok || !result.responseHex.length()) continue;
-    uint8_t response[protocol::FRAME_LEN];
-    if (!protocol::extractHex(result.responseHex.c_str(), result.responseHex.length(), response)) {
-      continue;
-    }
-    const String out = protocol::formatPayload(response, current.cloud.payloadFormat);
-    cloudPublishSub("pub", out, false);
+  for (uint8_t address : cfg::allAddresses()) pollToCloud(address);
+}
+
+// Ricerca dei moduli dal portale: un indirizzo muto ferma il bus per piu' di un secondo, quindi se
+// ne prova uno a giro. Quelli gia' configurati il portale li conosce.
+void scanStep() {
+  if (g_scanNext == 0) return;
+  const uint8_t address = g_scanNext;
+  g_scanNext = address >= g_scanLast ? 0 : address + 1;
+  for (uint8_t known : cfg::allAddresses()) {
+    if (known == address) return;
   }
+  pollToCloud(address);
 }
 
 // --- Presentazione al portale ------------------------------------------------
@@ -587,7 +613,19 @@ void sendHello() {
   root["key"] = settings.key;
   root["firmware"] = SHELTR_FW_VERSION;
   root["board"] = SHELTR_BOARD_NAME;
+  root["product"] = SHELTR_PRODUCT_NAME;
   root["name"] = cfg::config().device.name;
+  // Confermiamo i messaggi: dietro un DR154 il portale puo' ripetere quelli persi.
+  root["acks"] = true;
+  // Fin dove ha gia' scritto il portale: 0, o un'altra casa, vuol dire che non ci conosce ancora.
+  root["instanceId"] = settings.instanceId;
+  root["settingsRevision"] = settings.settingsRevision;
+  // Cosa si puo' fare da la': scrivere e cercare i moduli, impostare la batteria.
+  JsonArray features = root["features"].to<JsonArray>();
+  features.add("boards");
+  if (power::available()) features.add("power");
+  // Il DR154 sta sul bus delle schede: i testi non devono somigliare alle loro trame.
+  if (cloudlink::viaModule() && SHELTR_USR_ON_BUS) root["sharedBus"] = true;
   String payload;
   serializeJson(doc, payload);
   cloudlink::send("hello", payload);
@@ -606,6 +644,7 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
     const String instanceId = doc["instanceId"].is<const char *>() ? String(doc["instanceId"].as<const char *>()) : String();
     if (instanceId.length() && instanceId != current.cloud.instanceId) {
       current.cloud.instanceId = instanceId;
+      current.cloud.settingsRevision = 0;  // le impostazioni di un altro abbinamento non contano
       changed = true;
     }
     if (doc["instanceName"].is<const char *>() && current.cloud.instanceName != doc["instanceName"].as<const char *>()) {
@@ -617,10 +656,8 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
       current.cloud.key = String(doc["key"].as<const char *>());
       changed = true;
     }
-    if (doc["payloadFormat"].is<const char *>()) {
-      current.cloud.payloadFormat = String(doc["payloadFormat"].as<const char *>());
-    }
-    if (doc["pollIntervalSec"].is<int>()) {
+    // Appena abbinato vale il nostro intervallo: il portale lo impara dalla configurazione.
+    if (current.cloud.settingsRevision != 0 && doc["pollIntervalSec"].is<int>()) {
       const uint16_t poll = static_cast<uint16_t>(constrain(doc["pollIntervalSec"].as<int>(), 0, 3600));
       if (poll != current.bus.pollIntervalSec) {
         current.bus.pollIntervalSec = poll;
@@ -632,14 +669,19 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
     g_paired = true;
     g_pending = false;
     g_cloudError = "";
+    g_helloIntervalMs = 0;
+    cloudlink::setAccess(cloudlink::Access::Paired);
     // Presenza a ogni conferma: arriva solo dopo una presentazione, cioe' a connessione
     // nuova o dopo un silenzio (es. il DR154 si e' ricollegato). Il portale riallinea
     // lo stato in silenzio, senza notifiche.
     cloudlink::send("bridge/status", "online");
+    // Finche' il portale non ha scritto niente qui, aspetta la nostra configurazione.
+    if (!first && current.cloud.settingsRevision == 0) publishCloudConfig();
     if (first) {
       log_i("Collegato al portale come '%s' (%s)", current.cloud.instanceId.c_str(), current.cloud.instanceName.c_str());
       g_cloudConfigPublished = false;
       publishCloudConfig();
+      power::publishState();
       g_nextCloudHeartbeat = millis() + 5000;
     }
     return;
@@ -655,11 +697,13 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
     }
     g_pending = true;
     g_cloudError = "";
+    cloudlink::setAccess(cloudlink::Access::Pending);
     log_i("In attesa di essere aggiunto a una casa dal portale: %s", cfg::deviceCode().c_str());
     return;
   }
   g_pending = false;
   g_cloudError = doc["error"].is<const char *>() ? String(doc["error"].as<const char *>()) : String(F("rifiutato dal portale"));
+  cloudlink::setAccess(cloudlink::Access::Denied);
   log_w("Portale: %s", g_cloudError.c_str());
 }
 
@@ -667,6 +711,10 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
 void onLinkMessage(const String &sub, const uint8_t *payload, size_t length) {
   if (sub == "claimed") {
     handleClaimResult(payload, length);
+    return;
+  }
+  if (sub == "who") {
+    sendHello();
     return;
   }
   if (!g_paired) return;  // finche' non siamo in una casa non si eseguono comandi
@@ -735,15 +783,19 @@ void refreshDiscovery() {
   if (g_local.connected()) publishDiscovery();
 }
 
-void reload() {
+void reloadLocal() {
   if (g_local.connected()) g_local.disconnect();
+  g_discoveryPublished = false;
+  g_nextLocalAttempt = millis() + 500;
+}
+
+void reloadCloud() {
   cloudlink::reload();
   g_paired = false;
   g_pending = false;
+  g_cloudError = "";
   g_helloSession = 0;
-  g_discoveryPublished = false;
   g_cloudConfigPublished = false;
-  g_nextLocalAttempt = millis() + 500;
   // Primo heartbeat poco dopo la riconnessione, così il portale vede subito lo stato.
   g_nextCloudHeartbeat = millis() + 5000;
   g_nextCloudStatePublish = 0;
@@ -756,25 +808,7 @@ void publishStates() {
 
 void publishConfig() { publishCloudConfig(); }
 
-void publishInputEvent(size_t index) {
-  if (!cloudReady()) return;
-  const std::vector<cfg::InputCfg> &inputs = cfg::config().inputs;
-  if (index >= inputs.size()) return;
-  const cfg::InputCfg &item = inputs[index];
-  if (!item.notifyOnChange) return;  // notifica non richiesta per questo ingresso
-
-  JsonDocument doc;
-  JsonObject root = doc.to<JsonObject>();
-  root["type"] = "input";
-  root["id"] = String("input-") + index;
-  root["name"] = item.name;
-  root["room"] = item.room;
-  root["text"] = item.notifyText;
-  root["active"] = true;
-  String payload;
-  serializeJson(doc, payload);
-  cloudPublishSub("event", payload, false);
-}
+void publishEvent(const String &payload) { cloudlink::send("event", payload); }
 
 void loop() {
   const cfg::Config &current = cfg::config();
@@ -791,33 +825,34 @@ void loop() {
     g_local.disconnect();
   }
 
-  // Collegamento col portale (TCP diretto o seriale verso il DR154).
-  if (current.cloud.enabled) {
-    cloudlink::loop();
-    if (cloudlink::open()) {
-      // Nuova connessione: ci si presenta. Poi ci si ripresenta ogni 15 secondi
-      // finche' il portale non risponde (col DR154 e' l'unico modo per sapere che il
-      // ponte funziona) o finche' siamo in attesa di essere aggiunti a una casa.
-      const bool newSession = cloudlink::session() != g_helloSession;
-      if (newSession) {
-        g_helloSession = cloudlink::session();
-        g_paired = false;
-      }
-      if (newSession || ((!g_paired || !cloudlink::alive()) && static_cast<int32_t>(now - g_nextHello) > 0)) {
-        g_nextHello = now + 15000;
-        sendHello();
-      }
-    } else {
-      g_paired = false;
-    }
-  } else {
-    cloudlink::loop();  // chiude il collegamento se era aperto
+  // Collegamento col portale: connessione e trasmissione le fa il suo task, qui si
+  // eseguono i messaggi arrivati e si decide quando presentarsi.
+  cloudlink::loop();
+  if (!cloudlink::open()) {
     g_paired = false;
-    g_pending = false;
+    if (!current.cloud.enabled) g_pending = false;
+  } else {
+    // Nuova connessione: ci si presenta. Poi ci si ripresenta finche' il portale non
+    // risponde, sempre piu' di rado: attraverso un DR154 e' l'unico modo per sapere che il
+    // ponte funziona, ma ogni tentativo passa dalla SIM. In attesa di essere aggiunti a una
+    // casa il portale avvisa da se': basta farsi vivi ogni tanto.
+    const bool newSession = cloudlink::session() != g_helloSession;
+    if (newSession) {
+      g_helloSession = cloudlink::session();
+      g_paired = false;
+      g_helloIntervalMs = 0;
+    }
+    if (newSession || ((!g_paired || !cloudlink::alive()) && static_cast<int32_t>(now - g_nextHello) > 0)) {
+      g_helloIntervalMs = g_pending ? cloudlink::pingIntervalMs()
+                                    : constrain(g_helloIntervalMs * 2, 15000UL, cloudlink::pingIntervalMs());
+      g_nextHello = now + g_helloIntervalMs;
+      sendHello();
+    }
   }
 
   if (cloudReady()) {
     if (!g_cloudConfigPublished) publishCloudConfig();
+    scanStep();
 
     // Qualcosa è cambiato in locale (comando dall'interfaccia, ingresso, sequenza,
     // profilo orario): avvisiamo il portale così si aggiorna e, se il canale ha la
@@ -831,18 +866,17 @@ void loop() {
       // aggiorna a sua volta lo stato interno e, se la leggessimo prima, il cambio si
       // ri-innescherebbe da solo a ogni giro (polling continuo sul bus).
       g_cloudPublishedRevision = devices::stateRevision();
-      g_nextCloudHeartbeat = now + static_cast<uint32_t>(current.cloud.heartbeatSec) * 1000UL;
-    } else if (current.cloud.heartbeatSec > 0 &&
-               static_cast<int32_t>(now - g_nextCloudHeartbeat) > 0) {
-      g_nextCloudHeartbeat = now + static_cast<uint32_t>(current.cloud.heartbeatSec) * 1000UL;
+      g_nextCloudHeartbeat = now + CLOUD_HEARTBEAT_MS;
+    } else if (static_cast<int32_t>(now - g_nextCloudHeartbeat) > 0) {
+      g_nextCloudHeartbeat = now + CLOUD_HEARTBEAT_MS;
       publishCloudBoardStates();
       g_cloudPublishedRevision = devices::stateRevision();
     }
   }
-  // Linea ferma: un ping al minuto, cosi' il gateway del portale (e il DR154) non
-  // chiudono la connessione e noi sappiamo se il portale c'e' ancora.
+  // Un ping ogni tanto, cosi' il portale non chiude la connessione e noi sappiamo se c'e'
+  // ancora.
   if (cloudlink::open() && static_cast<int32_t>(now - g_nextPing) > 0) {
-    g_nextPing = now + 60000;
+    g_nextPing = now + cloudlink::pingIntervalMs();
     cloudlink::send("ping", "");
   }
 
@@ -888,7 +922,7 @@ void statusJson(JsonObject out) {
   cloud["state"] = state;
   cloud["code"] = cfg::deviceCode();
   cloud["uid"] = cfg::deviceUid();
-  cloud["transport"] = current.cloud.transport == cfg::CloudTransport::Usr ? "usr" : "tcp";
+  cloud["transport"] = cloudlink::viaModule() ? "usr" : "tcp";
   cloud["host"] = current.cloud.host;
   cloud["port"] = current.cloud.port;
   cloud["instanceId"] = current.cloud.instanceId;

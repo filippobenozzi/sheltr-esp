@@ -25,7 +25,8 @@ pio run -d boards/cerebro-remote -e cerebro-remote-c6     # gateway (U1), stessi
 pio run -d boards/zigbee-coordinator                      # coordinatore Zigbee (U6)
 ```
 
-I test girano sul computer, senza scheda: il comando è in testa a ciascun file di `test/`.
+I test girano sul computer, senza scheda: il comando è in testa a ciascun file di `test/`. Quello delle impostazioni
+(`settings_host_test.cpp`) usa `src/settings.cpp` così com'è, con le controfigure di `test/stubs/esp32`.
 
 Artefatti in `.pio/build/t-eth-lite-esp32s3/`:
 
@@ -48,11 +49,15 @@ Artefatti in `.pio/build/t-eth-lite-esp32s3/`:
 | `src/mqtt_bridge.{h,cpp}` | client MQTT locale (discovery HA) e protocollo verso Smart Domo Cerebro |
 | `src/cloud_link.{h,cpp}` | collegamento col gateway del portale: TCP diretto o seriale verso il DR154 |
 | `src/link_codec.{h,cpp}` | incapsulamento dei messaggi per sotto-topic (identico al portale) |
+| `src/link_stream.{h,cpp}` | separa le trame delle schede dai messaggi del portale sulla linea condivisa col DR154 |
 | `src/sequences.{h,cpp}` | sequencer: esecuzione a passi con attese, senza bloccare il loop |
 | `src/metrics.{h,cpp}` | statistiche di carico del task principale |
 | `src/updater.{h,cpp}` | controllo e installazione degli aggiornamenti dalle release GitHub |
 | `src/board_pins.h` | piedinatura e dotazione di ogni scheda (`SHELTR_HAS_*`) |
 | `src/board_io.{h,cpp}` | Cerebro Remote: relè, presenza rete, sonda di temperatura |
+| `src/power.{h,cpp}`, `src/power_watch.h` | rete o batteria, e quando avvisare che manca la corrente |
+| `src/panel.{h,cpp}`, `src/panel_controls.h` | i tre tasti in modalità termostato |
+| `src/notifier.{h,cpp}` | coda degli avvisi: al portale, o via email se il portale non c'è |
 | `src/display.{h,cpp}`, `src/display_layout.{h,cpp}` | display SH1106 e disegno delle schermate |
 | `src/zigbee_link.{h,cpp}` | dialogo col coordinatore Zigbee: dispositivi come schede AlgoDomo |
 | `boards/zigbee-coordinator/src/` | firmware del coordinatore: `coordinator`, `device` e `tuya` (termostati Tuya: per aggiungere un modello basta una riga della tabella) sono logica pura (provata sull'host), `radio_esp` parla con lo stack di Espressif |
@@ -84,7 +89,7 @@ compressa con gzip e inserita in un array `PROGMEM`; il server la serve con
 `Content-Encoding: gzip`.
 
 Colori, pesi e spessori sono quelli del portale: i valori dei temi `g10` e `g100` di Carbon stanno nelle variabili
-CSS in cima al file (chiaro o scuro segue il dispositivo). Non si caricano font né librerie, e con la pagina
+CSS in cima al file (chiaro, scuro o automatico: lo decide `ui.theme`). Non si caricano font né librerie, e con la pagina
 nascosta non si interroga il gateway.
 
 Per lavorare sull'interfaccia basta modificare `web/index.html` e ricompilare: lo script rileva la
@@ -104,6 +109,9 @@ modifica e rigenera l'header.
 5. **pages** — solo su `main`: costruisce il sito (`site/` + binari + un manifest per firmware) e
    lo pubblica su GitHub Pages.
 6. **release** — sui tag `v*`: allega i binari alla release.
+
+La build si può rilanciare anche a mano: su GitHub (*Actions → Build firmware → Run workflow*) o dal portale, in
+*Tools → Firmware*. Da quella pagina si installano via USB tutti i firmware.
 
 Per pubblicare una nuova versione:
 

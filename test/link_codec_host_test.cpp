@@ -1,11 +1,13 @@
 // Verifica del codec del collegamento seriale (USR DR154) compilata sull'host.
 //
-//   g++ -std=c++17 -O2 -I src test/link_codec_host_test.cpp src/link_codec.cpp -o /tmp/link_test && /tmp/link_test
+//   g++ -std=c++17 -O2 -I src test/link_codec_host_test.cpp src/link_codec.cpp \
+//       src/link_stream.cpp -o /tmp/link_test && /tmp/link_test
 //
 // Le trame prodotte qui devono essere identiche a quelle del portale
-// (webapp/link_codec.py nella repository sheltr-cloud): il test le stampa in modo
-// che possano essere confrontate byte per byte con la gemella Python.
+// (backend/src/Protocol/LinkCodec.php nella repository del portale): il test le stampa in modo
+// che possano essere confrontate byte per byte con la gemella PHP.
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,6 +15,7 @@
 #include <vector>
 
 #include "link_codec.h"
+#include "link_stream.h"
 
 namespace {
 
@@ -31,15 +34,16 @@ struct Received {
   std::vector<std::pair<std::string, std::string>> messages;
 };
 
-void collectMessage(const char *sub, const uint8_t *payload, size_t length, void *context) {
+void collectMessage(const char *sub, const uint8_t *payload, size_t length, uint16_t, void *context) {
   static_cast<Received *>(context)->messages.emplace_back(
       std::string(sub), std::string(reinterpret_cast<const char *>(payload), length));
 }
 
-std::vector<std::string> encodeAll(const char *sub, const std::string &payload, uint16_t id) {
+std::vector<std::string> encodeAll(const char *sub, const std::string &payload, uint16_t id,
+                                   bool sharedBus = false) {
   std::vector<std::string> frames;
   linkcodec::encode(sub, reinterpret_cast<const uint8_t *>(payload.data()), payload.length(), id,
-               collectFrame, &frames);
+               collectFrame, &frames, sharedBus);
   return frames;
 }
 
@@ -190,7 +194,99 @@ int main() {
               received.messages[1].second.empty());
   }
 
-  // Trame di riferimento per il confronto con il portale (webapp/link_codec.py).
+  // 11. messaggio ripetuto: bastano i pezzi che erano andati persi
+  {
+    const std::string payload = randomBytes(1500, 21);
+    const std::vector<std::string> frames = encodeAll("settings", payload, 17);
+    Received received;
+    linkcodec::Decoder decoder(collectMessage, &received);
+    std::string stream;
+    for (size_t i = 0; i < frames.size(); i++) {
+      if (i != 2 && i != 5) stream += frames[i];
+    }
+    decoder.feed(reinterpret_cast<const uint8_t *>(stream.data()), stream.length());
+    const bool waiting = received.messages.empty();
+    stream.clear();
+    for (size_t i = 0; i < frames.size(); i++) {
+      if (i != 0 && i != 7) stream += frames[i];  // questa volta se ne perdono altri
+    }
+    decoder.feed(reinterpret_cast<const uint8_t *>(stream.data()), stream.length());
+    check("ripetizione: si completano i pezzi mancanti",
+          waiting && received.messages.size() == 1 && received.messages[0].second == payload);
+  }
+
+  // 12. sul bus delle schede nessun testo puo' sembrare una loro trama
+  {
+    size_t before = 0;
+    size_t after = 0;
+    size_t longest = 0;
+    bool intact = true;
+    const auto count = [](const std::string &text) {
+      size_t found = 0;
+      for (size_t i = 0; i + 13 < text.length(); i++) found += text[i] == 'I' && text[i + 13] == 'F';
+      return found;
+    };
+    for (unsigned seed = 1; seed <= 400; seed++) {
+      const std::string payload = randomBytes(600, seed);
+      const uint16_t id = static_cast<uint16_t>(seed);
+      before += count(join(encodeAll("config", payload, id)));
+      const std::vector<std::string> frames = encodeAll("config", payload, id, true);
+      for (const std::string &frame : frames) {
+        after += count(frame);
+        longest = std::max(longest, frame.length());
+      }
+      const std::string stream = join(frames);
+      Received received;
+      linkcodec::Decoder decoder(collectMessage, &received);
+      decoder.feed(reinterpret_cast<const uint8_t *>(stream.data()), stream.length());
+      intact = intact && received.messages.size() == 1 && received.messages[0].second == payload;
+    }
+    std::printf("     finte trame: %zu senza protezione, %zu con; trama piu' lunga %zu\n", before, after, longest);
+    check("bus condiviso: nessuna finta trama e contenuto intatto",
+          before > 0 && after == 0 && intact && longest < linkcodec::MAX_FRAME_CHARS);
+  }
+
+  // 13. bus condiviso: messaggi del portale e trame delle schede mescolati
+  {
+    const std::string board = {'\x49', '\x01', '\x40', '\x11', '\x01', 0, 0, 0, 0, 0, 0, 0, 0, '\x46'};
+    const std::string settings = randomBytes(700, 33);
+    const std::vector<std::string> frames = encodeAll("settings", settings, 21, true);
+    linkcodec::StreamSplitter splitter;
+    Received received;
+    linkcodec::Decoder decoder(collectMessage, &received);
+    std::string wire = board + "AA12\r\n";
+    for (const std::string &frame : frames) wire += frame + board;
+    uint32_t now = 1000;
+    for (char byte : wire) splitter.feed(static_cast<uint8_t>(byte), now++);
+    decoder.feed(reinterpret_cast<const uint8_t *>(splitter.link().data()), splitter.link().length());
+    std::string expected = board + "AA12\r\n";
+    for (size_t i = 0; i < frames.size(); i++) expected += board;
+    check("schede e portale sulla stessa linea",
+          splitter.bus() == expected && received.messages.size() == 1 && received.messages[0].second == settings);
+  }
+
+  // 14. trama del portale interrotta: la risposta della scheda che segue si salva
+  {
+    const std::string board = {'\x49', '\x01', '\x40', '\x11', '\x01', 0, 0, 0, 0, 0, 0, 0, 0, '\x46'};
+    const std::string frame = encodeAll("cmd", "49 01 40", 5, true)[0];
+    linkcodec::StreamSplitter splitter;
+    uint32_t now = 1000;
+    for (char byte : frame.substr(0, 15) + board) splitter.feed(static_cast<uint8_t>(byte), now++);
+    const bool direct = splitter.bus() == board;
+    splitter.bus().clear();
+    for (char byte : frame.substr(0, 15)) splitter.feed(static_cast<uint8_t>(byte), now++);
+    const bool busy = splitter.receiving(now);
+    now += 500;
+    const bool idle = !splitter.receiving(now);
+    for (char byte : std::string("AA3")) splitter.feed(static_cast<uint8_t>(byte), now++);
+    const bool afterPause = splitter.bus() == "AA3";
+    // Un punto esclamativo che non apre niente non si perde.
+    splitter.bus().clear();
+    for (char byte : std::string("!S!!x")) splitter.feed(static_cast<uint8_t>(byte), now++);
+    check("trama interrotta: niente si perde", direct && busy && idle && afterPause && splitter.bus() == "!S!!x");
+  }
+
+  // Trame di riferimento per il confronto con il portale (LinkCodec.php).
   if (getenv("DUMP_FRAMES")) {
     for (const std::string &frame : encodeAll("pub", "49 01 40 11 01 00 00 00 00 00 00 00 00 46\r\n", 1)) {
       std::fwrite(frame.data(), 1, frame.length(), stdout);

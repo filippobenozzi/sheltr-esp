@@ -4,6 +4,17 @@
 
 namespace linkcodec {
 
+uint16_t crc16(const uint8_t *data, size_t length) {
+  uint16_t crc = 0xFFFF;
+  for (size_t i = 0; i < length; i++) {
+    crc ^= static_cast<uint16_t>(data[i]) << 8;
+    for (uint8_t bit = 0; bit < 8; bit++) {
+      crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021) : static_cast<uint16_t>(crc << 1);
+    }
+  }
+  return crc;
+}
+
 namespace {
 
 const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -30,7 +41,13 @@ int base64Value(char symbol) {
   return -1;
 }
 
-bool base64Decode(const std::string &text, std::string &out) {
+bool base64Decode(const std::string &raw, std::string &out) {
+  // Gli spazi li mette chi trasmette sul bus delle schede (vedi boardSafe).
+  std::string text;
+  text.reserve(raw.length());
+  for (char symbol : raw) {
+    if (symbol != ' ') text += symbol;
+  }
   if (text.length() % 4 != 0) return false;
   for (size_t i = 0; i < text.length(); i += 4) {
     int values[4];
@@ -96,21 +113,50 @@ bool parseHex16(const std::string &text, uint16_t &out) {
   return true;
 }
 
-}  // namespace
-
-uint16_t crc16(const uint8_t *data, size_t length) {
-  uint16_t crc = 0xFFFF;
-  for (size_t i = 0; i < length; i++) {
-    crc ^= static_cast<uint16_t>(data[i]) << 8;
-    for (uint8_t bit = 0; bit < 8; bit++) {
-      crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021) : static_cast<uint16_t>(crc << 1);
-    }
-  }
-  return crc;
+std::string closeFrame(const std::string &body) {
+  static const char HEX[] = "0123456789ABCDEF";
+  const uint16_t crc = crc16(reinterpret_cast<const uint8_t *>(body.data()), body.length());
+  std::string frame;
+  frame.reserve(body.length() + 12);
+  frame += FRAME_PREFIX;
+  frame += body;
+  frame += '|';
+  frame += HEX[(crc >> 12) & 0x0F];
+  frame += HEX[(crc >> 8) & 0x0F];
+  frame += HEX[(crc >> 4) & 0x0F];
+  frame += HEX[crc & 0x0F];
+  frame += FRAME_SUFFIX;
+  frame += '\n';
+  return frame;
 }
 
+// Posizione di una finta trama delle schede dentro il testo, npos se non ce ne sono.
+size_t boardFrameAt(const std::string &text) {
+  for (size_t at = 0; at + BOARD_FRAME_LAST < text.length(); at++) {
+    if (text[at] == BOARD_FRAME_FIRST_BYTE && text[at + BOARD_FRAME_LAST] == BOARD_FRAME_LAST_BYTE) return at;
+  }
+  return std::string::npos;
+}
+
+// Uno spazio nel base64 sposta la 'F' e la finta trama sparisce. Se sta a cavallo del CRC
+// lo spazio va in fondo al base64: cambia il CRC, e si ricontrolla.
+std::string boardSafe(std::string body, size_t dataAt) {
+  std::string frame = closeFrame(body);
+  const size_t prefix = strlen(FRAME_PREFIX);
+  for (int attempt = 0; attempt < 64; attempt++) {
+    const size_t at = boardFrameAt(frame);
+    if (at == std::string::npos) break;
+    const size_t position = at + 1 > prefix ? at + 1 - prefix : 0;
+    body.insert(position < dataAt ? dataAt : position > body.length() ? body.length() : position, 1, ' ');
+    frame = closeFrame(body);
+  }
+  return frame;
+}
+
+}  // namespace
+
 bool encode(const char *sub, const uint8_t *payload, size_t length, uint16_t messageId,
-            FrameSink sink, void *context) {
+            FrameSink sink, void *context, bool sharedBus) {
   if (sub == nullptr || sink == nullptr) return false;
   const std::string subject(sub);
   if (subject.empty() || subject.find('|') != std::string::npos ||
@@ -135,21 +181,9 @@ bool encode(const char *sub, const uint8_t *payload, size_t length, uint16_t mes
     body += '|';
     appendUint(body, static_cast<uint32_t>(total));
     body += '|';
+    const size_t dataAt = body.length();
     base64Encode(payload + offset, size, body);
-
-    const uint16_t crc = crc16(reinterpret_cast<const uint8_t *>(body.data()), body.length());
-    std::string frame;
-    frame.reserve(body.length() + 12);
-    frame += FRAME_PREFIX;
-    frame += body;
-    frame += '|';
-    static const char HEX[] = "0123456789ABCDEF";
-    frame += HEX[(crc >> 12) & 0x0F];
-    frame += HEX[(crc >> 8) & 0x0F];
-    frame += HEX[(crc >> 4) & 0x0F];
-    frame += HEX[crc & 0x0F];
-    frame += FRAME_SUFFIX;
-    frame += '\n';
+    const std::string frame = sharedBus ? boardSafe(body, dataAt) : closeFrame(body);
     sink(frame.data(), frame.length(), context);
   }
   return true;
@@ -157,11 +191,14 @@ bool encode(const char *sub, const uint8_t *payload, size_t length, uint16_t mes
 
 void Decoder::reset() {
   buffer_.clear();
-  pending_.clear();
+  dropPending();
+}
+
+void Decoder::dropPending() {
+  chunks_.clear();
   pendingSub_.clear();
   pendingId_ = 0;
-  pendingTotal_ = 0;
-  pendingNext_ = 0;
+  received_ = 0;
 }
 
 void Decoder::feed(const uint8_t *data, size_t length) {
@@ -240,40 +277,36 @@ bool Decoder::accept(const std::string &frame) {
     return false;
   }
 
+  const uint16_t id = static_cast<uint16_t>(messageId);
   if (total == 1) {
     // Messaggio in una sola trama: consegnato subito, cosi' un `ack` che arriva in
     // mezzo non disturba il riassemblaggio di un messaggio grande.
-    if (sink_) sink_(subject.c_str(), reinterpret_cast<const uint8_t *>(chunk.data()), chunk.length(), context_);
+    if (sink_) sink_(subject.c_str(), reinterpret_cast<const uint8_t *>(chunk.data()), chunk.length(), id, context_);
     return true;
   }
 
-  const bool sameMessage = pendingTotal_ == total && pendingId_ == static_cast<uint16_t>(messageId) &&
-                           pendingSub_ == subject;
-  if (!sameMessage || index == 0) {
-    if (pendingTotal_ && !sameMessage) droppedFrames_++;  // riassemblaggio abbandonato
+  if (chunks_.size() != total || pendingId_ != id || pendingSub_ != subject) {
+    if (!chunks_.empty()) droppedFrames_++;  // riassemblaggio abbandonato
+    dropPending();
     pendingSub_ = subject;
-    pendingId_ = static_cast<uint16_t>(messageId);
-    pendingTotal_ = total;
-    pendingNext_ = 0;
-    pending_.clear();
+    pendingId_ = id;
+    chunks_.resize(total);
   }
-  if (index != pendingNext_) {
-    // Pezzo fuori sequenza (perso o duplicato): il messaggio non e' recuperabile.
-    droppedFrames_++;
-    pendingTotal_ = 0;
-    pending_.clear();
-    return false;
-  }
-  pending_ += chunk;
-  pendingNext_++;
-  if (pendingNext_ < pendingTotal_) return true;
+  // I pezzi restano anche se ne manca uno: quando il messaggio viene ripetuto bastano
+  // quelli persi. Un pezzo non e' mai vuoto, quindi vuoto vuol dire "non arrivato".
+  if (chunk.empty()) return false;
+  if (chunks_[index].empty()) received_++;
+  chunks_[index].swap(chunk);
+  if (received_ < total) return true;
 
-  if (sink_) {
-    sink_(pendingSub_.c_str(), reinterpret_cast<const uint8_t *>(pending_.data()), pending_.length(), context_);
+  std::string message;
+  message.reserve(static_cast<size_t>(total) * CHUNK_BYTES);
+  for (std::string &piece : chunks_) {
+    message += piece;
+    std::string().swap(piece);  // mai il messaggio due volte in memoria
   }
-  pendingTotal_ = 0;
-  pending_.clear();
-  pendingSub_.clear();
+  dropPending();
+  if (sink_) sink_(subject.c_str(), reinterpret_cast<const uint8_t *>(message.data()), message.length(), id, context_);
   return true;
 }
 

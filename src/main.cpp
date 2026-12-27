@@ -10,6 +10,8 @@
 #include "mqtt_bridge.h"
 #include "net_manager.h"
 #include "notifier.h"
+#include "panel.h"
+#include "power.h"
 #include "rtc.h"
 #include "schedules.h"
 #include "sequences.h"
@@ -38,6 +40,7 @@ void setup() {
   devices::begin();
   rtc::begin();
   display::begin();
+  panel::begin();
   inputs::begin();
   zigbee::begin();
 
@@ -82,6 +85,8 @@ void loop() {
   updater::loop();
   notifier::loop();
   board_io::loop();
+  power::loop();
+  panel::loop();
   display::loop();
 
   metrics::sample(micros() - startedAt);

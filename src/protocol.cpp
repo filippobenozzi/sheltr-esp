@@ -89,13 +89,7 @@ String toHex(const uint8_t *raw, bool compact) {
   return result;
 }
 
-String formatPayload(const uint8_t *raw, const String &payloadFormat) {
-  if (payloadFormat == "frame_hex_compact") return toHex(raw, true);
-  if (payloadFormat == "frame_hex_compact_crlf") return toHex(raw, true) + "\r\n";
-  if (payloadFormat == "frame_hex_space") return toHex(raw, false);
-  // Default: frame_hex_space_crlf (formato usato dal profilo dei gateway storici).
-  return toHex(raw, false) + "\r\n";
-}
+String formatPayload(const uint8_t *raw) { return toHex(raw, false) + "\r\n"; }
 
 bool decodePoll(const Frame &frame, Poll &poll) {
   if (frame.command != CMD_POLL) return false;

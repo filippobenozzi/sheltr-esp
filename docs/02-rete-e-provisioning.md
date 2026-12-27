@@ -30,7 +30,7 @@ L'hotspot si accende quando non c'è connettività: **subito** se non c'è nessu
 Mentre l'hotspot è aperto il WiFi configurato viene riprovato ogni minuto, ma solo se non c'è nessuno
 collegato: la ricerca sposta la radio di canale e farebbe cadere il telefono.
 
-SSID, password e comportamento dell'hotspot si cambiano in *Sistema → Rete → Hotspot di configurazione*. Se
+SSID, password e comportamento dell'hotspot si cambiano in *Sistema → Rete*. Se
 disattivi «Apri l'hotspot se non c'è connettività» il dispositivo resterà accessibile solo via cavo:
 usalo soltanto su installazioni fisse.
 
@@ -68,12 +68,12 @@ curl -X POST http://cerebro.local/api/wifi/connect \
 
 I profili orari e gli avvii a orario delle sequenze hanno bisogno dell'ora esatta: il firmware la prende
 via **NTP** appena la rete è attiva (`pool.ntp.org`, fuso `CET-1CEST,M3.5.0,M10.5.0/3` = Europa/Roma, con
-cambio ora automatico). Server e fuso si cambiano in *Sistema → Ora e sicurezza*.
+cambio ora automatico). Server e fuso si cambiano in *Sistema → Orologio*.
 
 ### Orologio hardware DS3231
 
 Con un RTC l'ora resta corretta anche senza internet e dopo un blackout. Si configura in
-*Sistema → Orologio RTC (DS3231)*.
+*Sistema → Orologio*.
 
 Collegamento (I2C, default modificabile):
 

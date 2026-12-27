@@ -115,6 +115,17 @@ l'attività è recente: è il dato dietro il pallino verde dell'interfaccia.
 
 `device.id` è l'UUID del dispositivo: viene restituito ma **ignorato in scrittura**.
 
+Sezioni che non riguardano schede e rete:
+
+| Sezione | Campi |
+|---|---|
+| `ui` | `theme`: `light`, `dark`, `auto` |
+| `power` *(Cerebro Remote)* | `battery` (batteria di riserva montata), `notify` (avvisa quando la corrente manca e torna) |
+| `display` *(Cerebro Remote)* | `showThermostat`, `thermostat` (id del canale, es. `board-4-c1`) |
+
+`GET /api/meta` riporta `theme`, `features` (cosa ha la scheda: `ethernet`, `zigbee`, `display`, `power`,
+`fixedPins`, `moduleOnBus`) e, su Cerebro Remote, `power`: `source` è `mains` o `battery`.
+
 Il `PUT` accetta solo le sezioni presenti nel corpo: per cambiare il baudrate basta
 
 ```bash

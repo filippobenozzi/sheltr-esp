@@ -1,7 +1,7 @@
 #include "inputs.h"
 
-#include "mqtt_bridge.h"
 #include "notifier.h"
+#include "panel.h"
 #include "sequences.h"
 #include "settings.h"
 
@@ -64,6 +64,7 @@ void loop() {
     InputState &state = g_states[i];
     if (!state.configured) continue;
     const cfg::InputCfg &item = configured[i];
+    if (panel::ownsButton(item.gpio)) continue;  // il tasto comanda il termostato sul display
 
     const bool raw = readActive(item);
     if (raw != state.lastRaw) {
@@ -79,10 +80,6 @@ void loop() {
 
     state.triggerCount++;
     state.lastTriggerAt = now;
-    // L'evento va al portale a prescindere dalla sequenza collegata: se l'ingresso
-    // ha la notifica attiva, sara' il cloud a inviarla. Se il portale non c'e',
-    // ci pensa il gateway via email.
-    mqtt::publishInputEvent(i);
     notifier::inputTriggered(i);
     if (!item.sequenceId.length()) {
       log_i("Ingresso %u attivato: nessuna sequenza assegnata", static_cast<unsigned>(i + 1));
@@ -111,6 +108,7 @@ void statusJson(JsonArray out) {
     entry["notifyOnChange"] = item.notifyOnChange;
     entry["notifyText"] = item.notifyText;
     entry["enabled"] = item.enabled;
+    entry["panel"] = panel::ownsButton(item.gpio);
     entry["gpio"] = item.gpio;
     entry["activeLow"] = item.activeLow;
     entry["pullup"] = item.pullup;
@@ -119,6 +117,25 @@ void statusJson(JsonArray out) {
     entry["active"] = state.configured && state.active;
     entry["triggerCount"] = state.triggerCount;
     entry["lastTriggerAgoMs"] = state.lastTriggerAt ? millis() - state.lastTriggerAt : 0;
+  }
+}
+
+void cloudJson(JsonArray out) {
+  const std::vector<cfg::InputCfg> &configured = cfg::config().inputs;
+  for (size_t i = 0; i < cfg::INPUT_COUNT && i < configured.size(); i++) {
+    const cfg::InputCfg &item = configured[i];
+    if (!item.enabled || panel::ownsButton(item.gpio)) continue;
+    JsonObject entry = out.add<JsonObject>();
+    entry["index"] = static_cast<uint32_t>(i);
+    entry["name"] = item.name;
+    entry["room"] = item.room;
+    entry["favorite"] = item.favorite;
+    entry["notifyOnChange"] = item.notifyOnChange;
+    entry["notifyText"] = item.notifyText;
+    entry["gpio"] = item.gpio;
+    entry["sequenceId"] = item.sequenceId;
+    entry["active"] = g_states[i].configured && g_states[i].active;
+    entry["triggerCount"] = g_states[i].triggerCount;
   }
 }
 

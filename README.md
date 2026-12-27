@@ -15,7 +15,7 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
 | Dispositivo | Scheda | In più |
 |---|---|---|
 | **Cerebro Lite** | LilyGO T-ETH-Lite ESP32S3 | Ethernet |
-| **Cerebro Remote** | ESP32-C6-Zero + XIAO ESP32-C6 | display, RS485 a bordo, batteria, [dispositivi Zigbee](docs/11-cerebro-remote.md#zigbee) |
+| **Cerebro Remote** | ESP32-C6-Zero + XIAO ESP32-C6 | [display con termostato](docs/11-cerebro-remote.md#display-e-tasti), RS485 a bordo, [batteria di riserva](docs/11-cerebro-remote.md#alimentazione-e-batteria), [dispositivi Zigbee](docs/11-cerebro-remote.md#zigbee) |
 
 ## Cosa fa
 
@@ -37,10 +37,13 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
 - **MQTT + discovery Home Assistant**: ogni canale diventa `light`, `cover` o `climate` con
   disponibilità, attributi (`board_id`, `address`, `channel`, `room`) e pulsanti di polling.
 - **Collegamento a Smart Domo Cerebro** senza configurazione: si scrive l'indirizzo del portale (oppure si usa un
-  modulo USR DR154) e il gateway compare fra i dispositivi in attesa, col suo codice `ESP-XXXXXX`.
+  modulo USR DR154) e il gateway compare fra i dispositivi in attesa, col suo codice `ESP-XXXXXX`. Schede, nomi, stanze,
+  profili orari e batteria si allineano nei due sensi.
   Un'unica connessione TCP verso il gateway del portale, niente broker né credenziali da copiare.
 - **Dispositivi Zigbee** (Cerebro Remote): abbinamento dall'interfaccia, ogni dispositivo diventa una scheda
   AlgoDomo comandabile anche dal bus.
+- **Avviso quando manca la corrente** (Cerebro Remote con batteria), dal portale o via email.
+- **Tema chiaro, scuro o automatico**, scelto in Configurazione.
 - **Profili orari** per luci, tapparelle e termostati, con orologio sincronizzato via NTP.
 - **Rete plug & play**: Ethernet W5500 in DHCP o IP statico, dominio locale `cerebro.local`, hotspot con
   captive portal al primo avvio per configurare il WiFi.
@@ -62,7 +65,7 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
 5. **Opzionale**: attiva MQTT per Home Assistant e/o il collegamento a Smart Domo Cerebro.
 
 > La sezione **Sistema** (bus, rete, aggiornamento firmware, manutenzione) è protetta da una password
-> dedicata — di fabbrica `Algo1962` — modificabile da *Sistema → Ora e sicurezza*.
+> dedicata — di fabbrica `Algo1962` — modificabile da *Sistema → Accesso*.
 
 ## Struttura del repository
 

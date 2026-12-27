@@ -2,6 +2,8 @@
 
 #include <LittleFS.h>
 
+#include <algorithm>
+
 #include "board_pins.h"
 #include "json_utils.h"
 
@@ -113,6 +115,29 @@ void defaultInputs(std::vector<InputCfg> &inputs) {
   }
 }
 
+// Dove i collegamenti sono sullo stampato valgono quelli della scheda, qualunque cosa dica la
+// configurazione (per esempio un backup preso da un altro modello).
+void applyFixedPins(Config &target) {
+#if SHELTR_FIXED_PINS
+  target.bus.tx = SHELTR_BUS_TX_DEFAULT;
+  target.bus.rx = SHELTR_BUS_RX_DEFAULT;
+  target.bus.de = SHELTR_BUS_DE_DEFAULT;
+  target.rtc.enabled = SHELTR_RTC_ENABLED_DEFAULT;
+  target.rtc.sda = SHELTR_RTC_SDA_DEFAULT;
+  target.rtc.scl = SHELTR_RTC_SCL_DEFAULT;
+  target.rtc.address = RtcCfg().address;
+  const int8_t pins[INPUT_COUNT] = SHELTR_INPUT_PINS_DEFAULT;
+  for (size_t i = 0; i < target.inputs.size() && i < INPUT_COUNT; i++) {
+    target.inputs[i].gpio = pins[i];
+    target.inputs[i].pullup = true;
+    target.inputs[i].activeLow = true;
+    if (pins[i] < 0) target.inputs[i].enabled = false;
+  }
+#else
+  (void)target;
+#endif
+}
+
 void applyDefaults(Config &target, bool keepNetwork) {
   NetworkCfg network = target.network;
   const String deviceId = target.device.id;  // l'UUID sopravvive al ripristino
@@ -190,6 +215,57 @@ void profileToJson(const Profile &profile, const String &kind, JsonObject out) {
   }
 }
 
+// Un modulo; `index` serve ai valori predefiniti di quelli incompleti.
+Board parseBoard(JsonObjectConst item, size_t index) {
+  Board board;
+  board.kind = toText(item["kind"], "light");
+  board.kind.toLowerCase();
+  if (board.kind != "light" && board.kind != "shutter" && board.kind != "dimmer" &&
+      board.kind != "thermostat") {
+    board.kind = "light";
+  }
+  const uint8_t maxChannels = maxChannelsForKind(board.kind);
+  // L'id è un UUID generato alla creazione della scheda: qui viene solo preservato
+  // (gli impianti già configurati mantengono il loro id storico) o creato se manca.
+  const String incomingId = cleanText(toText(item["id"], ""), "");
+  board.id = incomingId.length() ? slugify(incomingId, newUuid()) : newUuid();
+  board.name = toText(item["name"], String("Scheda ") + index);
+  board.address = constrain(toInt(item["address"], index), 0, 254);
+  board.channelStart = constrain(toInt(item["channelStart"], 1), 1, maxChannels);
+  board.channelEnd = constrain(toInt(item["channelEnd"], maxChannels), board.channelStart,
+                               maxChannels);
+  board.zigbee = toText(item["zigbee"], "");
+
+  std::map<uint8_t, JsonObjectConst> saved;
+  JsonArrayConst channels = item["channels"].as<JsonArrayConst>();
+  if (!channels.isNull()) {
+    for (JsonVariantConst channelRaw : channels) {
+      if (!channelRaw.is<JsonObjectConst>()) continue;
+      JsonObjectConst channelItem = channelRaw.as<JsonObjectConst>();
+      const int number = toInt(channelItem["channel"], -1);
+      if (number >= 1 && number <= maxChannels) saved[static_cast<uint8_t>(number)] = channelItem;
+    }
+  }
+
+  for (uint8_t number = board.channelStart; number <= board.channelEnd; number++) {
+    Channel channel;
+    channel.channel = number;
+    auto found = saved.find(number);
+    if (found != saved.end()) {
+      channel.name = toText(found->second["name"], defaultChannelName(board.kind, number));
+      channel.room = toText(found->second["room"], "Senza stanza");
+      channel.favorite = toBool(found->second["favorite"], false);
+      channel.notifyOnChange = toBool(found->second["notifyOnChange"], false);
+      parseProfile(found->second["profile"], board.kind, channel.profile);
+    } else {
+      channel.name = defaultChannelName(board.kind, number);
+      channel.room = "Senza stanza";
+    }
+    board.channels.push_back(channel);
+  }
+  return board;
+}
+
 void parseBoards(JsonArrayConst input, std::vector<Board> &boards) {
   boards.clear();
   if (input.isNull()) return;
@@ -197,58 +273,13 @@ void parseBoards(JsonArrayConst input, std::vector<Board> &boards) {
   for (JsonVariantConst raw : input) {
     if (!raw.is<JsonObjectConst>()) continue;
     JsonObjectConst item = raw.as<JsonObjectConst>();
-    Board board;
     index++;
-    board.kind = toText(item["kind"], "light");
-    board.kind.toLowerCase();
-    if (board.kind != "light" && board.kind != "shutter" && board.kind != "dimmer" &&
-        board.kind != "thermostat") {
-      board.kind = "light";
-    }
-    const uint8_t maxChannels = maxChannelsForKind(board.kind);
-    // L'id è un UUID generato alla creazione della scheda: qui viene solo preservato
-    // (gli impianti già configurati mantengono il loro id storico) o creato se manca.
-    const String incomingId = cleanText(toText(item["id"], ""), "");
-    board.id = incomingId.length() ? slugify(incomingId, newUuid()) : newUuid();
+    Board board = parseBoard(item, index);
     for (const Board &existing : boards) {
       if (existing.id == board.id) board.id = newUuid();  // niente id duplicati sul bus
     }
-    board.name = toText(item["name"], String("Scheda ") + index);
-    board.address = constrain(toInt(item["address"], index), 0, 254);
-    board.channelStart = constrain(toInt(item["channelStart"], 1), 1, maxChannels);
-    board.channelEnd = constrain(toInt(item["channelEnd"], maxChannels), board.channelStart,
-                                 maxChannels);
-    board.zigbee = toText(item["zigbee"], "");
-
-    std::map<uint8_t, JsonObjectConst> saved;
-    JsonArrayConst channels = item["channels"].as<JsonArrayConst>();
-    if (!channels.isNull()) {
-      for (JsonVariantConst channelRaw : channels) {
-        if (!channelRaw.is<JsonObjectConst>()) continue;
-        JsonObjectConst channelItem = channelRaw.as<JsonObjectConst>();
-        const int number = toInt(channelItem["channel"], -1);
-        if (number >= 1 && number <= maxChannels) saved[static_cast<uint8_t>(number)] = channelItem;
-      }
-    }
-
-    for (uint8_t number = board.channelStart; number <= board.channelEnd; number++) {
-      Channel channel;
-      channel.channel = number;
-      auto found = saved.find(number);
-      if (found != saved.end()) {
-        channel.name = toText(found->second["name"], defaultChannelName(board.kind, number));
-        channel.room = toText(found->second["room"], "Senza stanza");
-        channel.favorite = toBool(found->second["favorite"], false);
-        channel.notifyOnChange = toBool(found->second["notifyOnChange"], false);
-        parseProfile(found->second["profile"], board.kind, channel.profile);
-      } else {
-        channel.name = defaultChannelName(board.kind, number);
-        channel.room = "Senza stanza";
-      }
-      board.channels.push_back(channel);
-    }
     boards.push_back(board);
-    if (boards.size() >= 32) break;
+    if (boards.size() >= MAX_BOARDS) break;
   }
 }
 
@@ -548,6 +579,117 @@ void profileJson(const Profile &profile, const String &kind, JsonObject out) {
 
 void sequenceJson(const Sequence &sequence, JsonObject out) { sequenceToJson(sequence, out); }
 
+namespace {
+
+template <typename T>
+bool assign(T &target, const T &value) {
+  if (target == value) return false;
+  target = value;
+  return true;
+}
+
+// Cio' che il portale decide per un canale: si cambia solo quello che c'e' nel messaggio.
+bool applyChannel(JsonObjectConst entry, const String &kind, Channel &channel) {
+  bool changed = false;
+  if (entry["name"].is<const char *>()) {
+    changed |= assign(channel.name, cleanText(toText(entry["name"], ""), channel.name.c_str()));
+  }
+  if (entry["favorite"].is<bool>()) changed |= assign(channel.favorite, entry["favorite"].as<bool>());
+  if (entry["notifyOnChange"].is<bool>()) changed |= assign(channel.notifyOnChange, entry["notifyOnChange"].as<bool>());
+  // Stanza assegnata dal portale: la adottiamo, cosi' le due interfacce mostrano la stessa
+  // organizzazione.
+  if (entry["room"].is<const char *>()) {
+    changed |= assign(channel.room, cleanText(toText(entry["room"], ""), "Senza stanza"));
+  }
+  if (entry["profile"].is<JsonObjectConst>()) {
+    parseProfile(entry["profile"], kind, channel.profile);
+    changed = true;
+  }
+  return changed;
+}
+
+Board *boardForPortal(JsonObjectConst item, uint8_t address, const String &kind) {
+  const String id = toText(item["id"], "");
+  for (Board &board : g_config.boards) {
+    if (id.length() && board.id == id) return &board;
+  }
+  for (Board &board : g_config.boards) {
+    if (board.address == address) return board.kind == kind ? &board : nullptr;
+  }
+  return nullptr;
+}
+
+bool addressFree(uint8_t address) {
+  for (const Board &board : g_config.boards) {
+    if (board.address == address) return false;
+  }
+  return true;
+}
+
+// Moduli scritti dal portale: si aggiungono quelli che mancano e si aggiornano gli altri. Da qui
+// non se ne toglie nessuno, un elenco incompleto non deve cancellare l'impianto: per quello c'e'
+// l'azione "board.remove".
+bool applyCloudBoards(JsonArrayConst entries) {
+  bool changed = false;
+  for (JsonVariantConst raw : entries) {
+    if (!raw.is<JsonObjectConst>()) continue;
+    JsonObjectConst item = raw.as<JsonObjectConst>();
+    Board incoming = parseBoard(item, 1);
+    Board *board = boardForPortal(item, incoming.address, incoming.kind);
+    if (board == nullptr) {
+      // Un dispositivo Zigbee si aggiunge solo abbinandolo.
+      if (toBool(item["zigbee"], false) || incoming.address == 0 || !addressFree(incoming.address)) continue;
+      if (g_config.boards.size() >= MAX_BOARDS) break;
+      incoming.zigbee = "";
+      g_config.boards.push_back(incoming);
+      changed = true;
+      continue;
+    }
+    changed |= assign(board->name, incoming.name);
+    if (!board->zigbee.length() && board->address != incoming.address && incoming.address != 0 &&
+        addressFree(incoming.address)) {
+      board->address = incoming.address;
+      changed = true;
+    }
+    JsonArrayConst channels = item["channels"].as<JsonArrayConst>();
+    if (channels.isNull()) continue;
+    // Canali che qui mancano: si aggiungono, mai il contrario.
+    for (const Channel &channel : incoming.channels) {
+      const bool missing = channel.channel < board->channelStart || channel.channel > board->channelEnd;
+      if (missing) board->channels.push_back(channel);
+      changed |= missing;
+    }
+    std::sort(board->channels.begin(), board->channels.end(),
+              [](const Channel &a, const Channel &b) { return a.channel < b.channel; });
+    board->channelStart = min(board->channelStart, incoming.channelStart);
+    board->channelEnd = max(board->channelEnd, incoming.channelEnd);
+    for (JsonVariantConst channelRaw : channels) {
+      JsonObjectConst entry = channelRaw.as<JsonObjectConst>();
+      const int number = toInt(entry["channel"], 0);
+      if (number < 1 || number > maxChannelsForKind(board->kind)) continue;
+      Channel *target = nullptr;
+      for (Channel &channel : board->channels) {
+        if (channel.channel == number) target = &channel;
+      }
+      if (target != nullptr) changed |= applyChannel(entry, board->kind, *target);
+    }
+  }
+  return changed;
+}
+
+}  // namespace
+
+bool removeBoard(const String &id) {
+  for (auto board = g_config.boards.begin(); board != g_config.boards.end(); ++board) {
+    if (board->id != id) continue;
+    if (board->zigbee.length()) return false;  // si toglie dalla rete Zigbee, non da qui
+    g_config.boards.erase(board);
+    g_config.revision++;
+    return true;
+  }
+  return false;
+}
+
 bool applyCloudSettings(JsonObjectConst input) {
   if (input.isNull()) return false;
 
@@ -557,9 +699,18 @@ bool applyCloudSettings(JsonObjectConst input) {
   if (revision != 0 && revision <= g_config.cloud.settingsRevision) return false;
 
   JsonArrayConst channels = input["channels"].as<JsonArrayConst>();
-  if (channels.isNull()) return false;
+  JsonArrayConst boardEntries = input["boards"].as<JsonArrayConst>();
+  if (channels.isNull() && boardEntries.isNull()) return false;
 
-  bool changed = false;
+  bool changed = !boardEntries.isNull() && applyCloudBoards(boardEntries);
+
+  // Batteria di riserva e avviso di corrente mancante: si impostano qui o dal portale.
+  if (input["power"].is<JsonObjectConst>()) {
+    JsonObjectConst power = input["power"];
+    changed |= assign(g_config.power.battery, toBool(power["battery"], g_config.power.battery));
+    changed |= assign(g_config.power.notify, toBool(power["notify"], g_config.power.notify));
+  }
+
   for (JsonVariantConst item : channels) {
     if (!item.is<JsonObjectConst>()) continue;
     JsonObjectConst entry = item.as<JsonObjectConst>();
@@ -574,33 +725,7 @@ bool applyCloudSettings(JsonObjectConst input) {
     Channel *channel = findChannel(id, &board);
     if (channel == nullptr || board == nullptr) continue;
 
-    if (entry["favorite"].is<bool>()) {
-      const bool favorite = entry["favorite"].as<bool>();
-      if (channel->favorite != favorite) {
-        channel->favorite = favorite;
-        changed = true;
-      }
-    }
-    if (entry["notifyOnChange"].is<bool>()) {
-      const bool notify = entry["notifyOnChange"].as<bool>();
-      if (channel->notifyOnChange != notify) {
-        channel->notifyOnChange = notify;
-        changed = true;
-      }
-    }
-    // Stanza assegnata dal portale: la adottiamo, cosi' le due interfacce mostrano
-    // la stessa organizzazione.
-    if (entry["room"].is<const char *>()) {
-      const String room = cleanText(toText(entry["room"], ""), "Senza stanza");
-      if (channel->room != room) {
-        channel->room = room;
-        changed = true;
-      }
-    }
-    if (entry["profile"].is<JsonObjectConst>()) {
-      parseProfile(entry["profile"], board->kind, channel->profile);
-      changed = true;
-    }
+    if (applyChannel(entry, board->kind, *channel)) changed = true;
   }
 
   // Ingressi: il portale può impostare notifica e testo personalizzato.
@@ -827,16 +952,8 @@ bool applyJson(JsonObjectConst input, String &error) {
     next.cloud.instanceName = toText(cloud["instanceName"], next.cloud.instanceName);
     const String key = toText(cloud["key"], "");
     if (key.length() && key != "********") next.cloud.key = key;
-    String format = toText(cloud["payloadFormat"], next.cloud.payloadFormat);
-    format.toLowerCase();
-    if (format == "frame_hex_space" || format == "frame_hex_compact" ||
-        format == "frame_hex_space_crlf" || format == "frame_hex_compact_crlf") {
-      next.cloud.payloadFormat = format;
-    }
     next.cloud.settingsRevision =
         static_cast<uint32_t>(cloud["settingsRevision"] | next.cloud.settingsRevision);
-    next.cloud.heartbeatSec =
-        constrain(toInt(cloud["heartbeatSec"], next.cloud.heartbeatSec), 0, 3600);
     // Trasporto: rete propria oppure modulo USR DR154 sulla seriale.
     // ("mqtt" e' il nome che aveva la rete propria nelle versioni precedenti.)
     const String transport = toText(cloud["transport"], next.cloud.transport == CloudTransport::Usr ? "usr" : "tcp");
@@ -872,6 +989,23 @@ bool applyJson(JsonObjectConst input, String &error) {
     next.email.recipients = toText(email["recipients"], next.email.recipients);
   }
 
+  if (input["ui"].is<JsonObjectConst>()) {
+    const String theme = toText(input["ui"]["theme"], next.ui.theme);
+    next.ui.theme = (theme == "light" || theme == "dark") ? theme : String("auto");
+  }
+
+  if (input["power"].is<JsonObjectConst>()) {
+    JsonObjectConst power = input["power"];
+    next.power.battery = toBool(power["battery"], next.power.battery);
+    next.power.notify = toBool(power["notify"], next.power.notify);
+  }
+
+  if (input["display"].is<JsonObjectConst>()) {
+    JsonObjectConst display = input["display"];
+    next.display.showThermostat = toBool(display["showThermostat"], next.display.showThermostat);
+    if (display["thermostat"].is<const char *>()) next.display.thermostat = toText(display["thermostat"], "");
+  }
+
   if (input["roomColors"].is<JsonObjectConst>()) {
     next.roomColors.clear();
     for (JsonPairConst pair : input["roomColors"].as<JsonObjectConst>()) {
@@ -891,6 +1025,7 @@ bool applyJson(JsonObjectConst input, String &error) {
   }
 
   parseInputs(input["inputs"].as<JsonArrayConst>(), next.inputs);
+  applyFixedPins(next);
 
   next.revision = g_config.revision + 1;
   g_config = next;
@@ -995,9 +1130,7 @@ void toJson(JsonObject out, bool includeSecrets) {
   cloud["instanceName"] = current.cloud.instanceName;
   cloud["key"] = includeSecrets ? current.cloud.key : String(current.cloud.key.length() ? "********" : "");
   cloud["code"] = deviceCode();
-  cloud["payloadFormat"] = current.cloud.payloadFormat;
   cloud["settingsRevision"] = current.cloud.settingsRevision;
-  cloud["heartbeatSec"] = current.cloud.heartbeatSec;
   JsonObject usr = cloud["usr"].to<JsonObject>();
   usr["tx"] = current.cloud.usr.tx;
   usr["rx"] = current.cloud.usr.rx;
@@ -1015,6 +1148,16 @@ void toJson(JsonObject out, bool includeSecrets) {
   email["from"] = current.email.from;
   email["fromName"] = current.email.fromName;
   email["recipients"] = current.email.recipients;
+
+  out["ui"]["theme"] = current.ui.theme;
+
+  JsonObject power = out["power"].to<JsonObject>();
+  power["battery"] = current.power.battery;
+  power["notify"] = current.power.notify;
+
+  JsonObject display = out["display"].to<JsonObject>();
+  display["showThermostat"] = current.display.showThermostat;
+  display["thermostat"] = current.display.thermostat;
 
   JsonObject roomColors = out["roomColors"].to<JsonObject>();
   for (const auto &pair : current.roomColors) roomColors[pair.first] = pair.second;

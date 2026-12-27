@@ -296,7 +296,7 @@ std::vector<uint8_t> addresses(JsonVariantConst list) {
   return out;
 }
 
-void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, void *) {
+void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, uint16_t, void *) {
   if (strcmp(sub, "frame") == 0) {
     if (length != zb::FRAME_LEN || !g_restored) return;
     zb::Frame frame;

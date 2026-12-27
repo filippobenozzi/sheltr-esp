@@ -114,7 +114,7 @@ void sendJson(const char *sub, JsonDocument &doc) {
   sendRaw(sub, reinterpret_cast<const uint8_t *>(text.c_str()), text.length());
 }
 
-void onMessage(const char *sub, const uint8_t *payload, size_t length, void *) {
+void onMessage(const char *sub, const uint8_t *payload, size_t length, uint16_t, void *) {
   g_lastMessageAt = millis();
   if (g_expected.active && !g_expected.done) {
     if (strcmp(sub, "frame") == 0 && length == protocol::FRAME_LEN) {
@@ -481,7 +481,8 @@ void loop() {
     g_savePending = false;
     cfg::config().revision++;
     cfg::save();
-    mqtt::reload();
+    mqtt::refreshDiscovery();
+    mqtt::publishConfig();
   }
 }
 

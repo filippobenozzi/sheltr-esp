@@ -8,7 +8,7 @@ Al primo avvio **non c'è nessuna scheda preconfigurata**: l'impianto si costrui
 ## Identità del dispositivo
 
 Al primo avvio il firmware genera un **UUID** (versione 4) che identifica in modo univoco la scheda.
-È visibile in *Configurazione → Dispositivo* e in *Sistema*, non è modificabile e sopravvive al
+È visibile in *Sistema*, non è modificabile e sopravvive al
 ripristino di fabbrica; le API lo ignorano se provi a cambiarlo. Il nome dell'impianto, invece, è libero.
 
 ## Sezioni dell'interfaccia
@@ -16,8 +16,20 @@ ripristino di fabbrica; le API lo ignorano se provi a cambiarlo. Il nome dell'im
 | Sezione | Contenuto |
 |---|---|
 | **Controllo** | preferiti e stanze; entrando in una stanza si vedono i suoi dispositivi e le sue sequenze |
-| **Configurazione** | dispositivo, schede e canali, sequencer, MQTT Home Assistant, Smart Domo Cerebro |
-| **Sistema** *(protetta da password)* | stato, bus seriale, rete e WiFi, ora, sicurezza, diagnostica frame, OTA, manutenzione |
+| **Configurazione** | nome e aspetto, WiFi, portale, alimentazione, display, Zigbee, schede, ingressi, sequenze, colori, Home Assistant |
+| **Sistema** *(protetta da password)* | stato, bus seriale, orologio, rete, accesso, avvisi via email, diagnostica frame, aggiornamento, backup, manutenzione |
+
+Compaiono solo le voci che la scheda ha davvero: su Cerebro Lite non ci sono alimentazione, display e Zigbee, su
+Cerebro Remote non si scelgono i pin, che sono quelli del circuito.
+
+Quando si cambia qualcosa in *Configurazione* o in *Sistema* compare in basso la barra **Modifiche non salvate**, con
+*Salva* e *Annulla*: vale per tutta la pagina. Il salvataggio ricarica solo ciò che è cambiato; se serve un riavvio
+(rete, server dell'ora) lo dice.
+
+## Aspetto
+
+*Configurazione → Generale → Aspetto*: **Chiaro**, **Scuro** o **Automatico** (segue il telefono o il computer). La
+scelta è salvata sul gateway, quindi resta e vale per chiunque apra l'interfaccia (`ui.theme`: `light`, `dark`, `auto`).
 
 ## Preferiti
 
@@ -129,7 +141,7 @@ termostato a batteria non riceve l'accensione, il gateway riprova finché ci rie
 ## Sequencer
 
 Un **pulsante virtuale** che esegue una serie di azioni in ordine. Si crea da *Configurazione →
-Sequencer*: nome, stanza di appartenenza e l'elenco dei passi.
+Sequenze*: nome, stanza di appartenenza e l'elenco dei passi.
 
 Ogni passo è un'azione su un canale (oppure una **sola attesa**) seguita da un tempo di attesa prima del
 passo successivo:
@@ -174,7 +186,7 @@ due volte finché è in corso.
 
 | Sorgente | Come |
 |---|---|
-| Interfaccia | pulsante ESEGUI sulla tile o in *Configurazione → Sequencer* |
+| Interfaccia | pulsante ESEGUI sulla tile o in *Configurazione → Sequenze* |
 | API | `POST /api/sequences/<id>/run` |
 | Home Assistant | pulsante creato dalla discovery (`<base>/sequence/<id>/set` ← `RUN`) |
 | **Orario** | uno o più orari di avvio con i giorni della settimana (`schedule`) |
@@ -220,11 +232,11 @@ curl -X POST http://cerebro.local/api/sequences/buonanotte/run
 
 Otto contatti fisici possono avviare una sequenza.
 
-- In *Sistema → Ingressi digitali* si scelgono **GPIO, pull-up, verso del contatto, antirimbalzo** e la
-  **notifica da mandare al portale allo scatto**, con testo libero (vuoto = testo predefinito). Notifica
-  e testo si sincronizzano col portale nei due sensi: la notifica vera la invia lui.
-  I GPIO predefiniti sono `1, 2, 21, 38, 39, 40, 41, 47`, tutti liberi sui connettori della scheda.
-- In *Configurazione → Ingressi* si assegnano **nome, stanza, preferito e sequenza da avviare**.
+- In *Configurazione → Ingressi* si assegnano **nome, stanza, preferito, sequenza da avviare** e la **notifica
+  allo scatto**, con testo libero (vuoto = testo predefinito). Notifica e testo si sincronizzano col portale nei due
+  sensi: la notifica vera la invia lui.
+- Su Cerebro Lite, in *Sistema → Collegamento degli ingressi* si scelgono **GPIO, pull-up, verso del contatto e
+  antirimbalzo**. I GPIO predefiniti sono `1, 2, 21, 38, 39, 40, 41, 47`, tutti liberi sui connettori della scheda.
 
 Un ingresso abilitato compare nel controllo come tile della sua stanza (e tra i preferiti, se marcato):
 mostra lo stato del contatto, la sequenza collegata e il numero di attivazioni.
@@ -273,7 +285,7 @@ Si configura da *Sistema → Bus seriale* (sezione protetta da password).
 
 Il polling ciclico interroga tutte le schede con il comando `0x40` e tiene aggiornati interfaccia, MQTT e
 Home Assistant anche quando i comandi arrivano da pulsanti fisici. Lo stesso intervallo si imposta anche
-dal portale (*Gestisci → Dispositivi → il gateway → Avanzate*): il valore è uno solo e si sincronizza
+dal portale (pagina del gateway → *Impostazioni*): il valore è uno solo e si sincronizza
 nei due sensi.
 
 ## Sicurezza
@@ -281,8 +293,7 @@ nei due sensi.
 ### Password della sezione Sistema
 
 La sezione **Sistema** è sempre protetta, anche senza login: contiene bus, rete, aggiornamento firmware,
-ripristino e console frame. Password di fabbrica **`Algo1962`**, modificabile in *Sistema → Ora e
-sicurezza*. Lo sblocco vale 30 minuti e protegge anche le API corrispondenti:
+ripristino e console frame. Password di fabbrica **`Algo1962`**, modificabile in *Sistema → Accesso*. Lo sblocco vale 30 minuti e protegge anche le API corrispondenti:
 
 ```bash
 TOKEN=$(curl -s -X POST http://cerebro.local/api/system/unlock \
@@ -298,7 +309,7 @@ password).
 ### Login generale
 
 Di fabbrica l'interfaccia è **aperta** sulla rete locale. Attivando *Richiedi login* in
-*Sistema → Ora e sicurezza*:
+*Sistema → Accesso*:
 
 - la UI mostra una schermata di accesso;
 - tutte le rotte `/api/…` richiedono un token (`Authorization: Bearer …`, cookie o `?token=`);

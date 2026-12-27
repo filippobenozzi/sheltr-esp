@@ -3,7 +3,10 @@
 #include <HardwareSerial.h>
 #include <WiFi.h>
 
+#include <deque>
+
 #include "board_pins.h"
+#include "bus.h"
 #include "link_codec.h"
 #include "net_manager.h"
 #include "settings.h"
@@ -12,248 +15,573 @@ namespace cloudlink {
 
 namespace {
 
-// Seriale verso il DR154: UART2 (la 1 e' del bus delle schede, la 0 del log).
-HardwareSerial *g_serial = nullptr;
-// Connessione diretta al gateway del portale.
-WiFiClient g_tcp;
+constexpr uint32_t CONNECT_TIMEOUT_MS = 5000;
+constexpr uint32_t MIN_BACKOFF_MS = 2000;
+constexpr uint32_t MAX_BACKOFF_MS = 60000;
+constexpr uint32_t PING_TCP_MS = 60000;
+constexpr uint32_t PING_MODULE_MS = 300000;
+// Conferma del portale: la rete mobile e' lenta, e sul modulo si aggiunge la seriale.
+constexpr uint32_t ACK_TCP_MS = 10000;
+constexpr uint32_t ACK_MODULE_MS = 12000;
+constexpr uint8_t MAX_TRIES = 4;
+constexpr uint32_t RETRY_LATER_MS = 60000;
+constexpr uint8_t MAX_COLLISIONS = 8;
+// Pausa fra una trama e l'altra verso il modulo: gli lascia svuotare il buffer e lascia
+// passare i comandi verso le schede quando la linea e' la stessa.
+constexpr uint32_t MODULE_FRAME_GAP_MS = 20;
+constexpr size_t MAX_OUT_ITEMS = 96;
+constexpr size_t MAX_OUT_BYTES = 48 * 1024;
+constexpr size_t MAX_IN_ITEMS = 32;
+constexpr uint32_t DUPLICATE_WINDOW_MS = 90000;
+
+struct Outgoing {
+  String sub;
+  String payload;
+  uint16_t id = 0;
+  uint8_t tries = 0;
+  uint32_t notBefore = 0;
+};
+
+struct Incoming {
+  String sub;
+  std::string payload;
+};
+
+struct Seen {
+  uint16_t id = 0;
+  uint16_t crc = 0;
+  uint32_t at = 0;
+};
+
+// Quello che serve al task, copiato: la configurazione vera appartiene al loop principale.
+struct Settings {
+  bool enabled = false;
+  bool module = false;
+  String host;
+  uint16_t port = 7700;
+  cfg::UsrLinkCfg usr;
+};
 
 MessageHandler g_handler = nullptr;
-linkcodec::Decoder *g_decoder = nullptr;
+SemaphoreHandle_t g_mutex = nullptr;
 
-int8_t g_tx = -1;
-int8_t g_rx = -1;
-int8_t g_de = -1;
-uint32_t g_baud = 0;
-bool g_serialOpen = false;
-bool g_usingSerial = false;
-
-uint32_t g_session = 0;
-uint16_t g_messageId = 0;
-uint32_t g_lastRxAt = 0;
-uint32_t g_connectedAt = 0;
-uint32_t g_nextAttempt = 0;
-uint32_t g_backoffMs = 2000;
-uint32_t g_sent = 0;
-uint32_t g_received = 0;
-uint32_t g_writeErrors = 0;
-uint32_t g_connectFailures = 0;
+// ---- condivisi fra task e loop, protetti da g_mutex
+Settings g_settings;
+uint32_t g_generation = 0;
+std::deque<Outgoing> g_out;
+std::deque<Incoming> g_in;
+std::string g_busBytes;  // messaggi del portale divisi da Bus, da decodificare
 String g_lastError;
 
-// Senza risposte per questo tempo il collegamento non e' piu' considerato vivo: il
-// portale conferma ogni messaggio e noi mandiamo comunque un ping ogni minuto.
-constexpr uint32_t ALIVE_WINDOW_MS = 150000;
-// Pausa fra una trama e l'altra sulla seriale: aiuta il modulo a non riempire il buffer.
-constexpr uint32_t SERIAL_FRAME_GAP_MS = 5;
-constexpr uint32_t CONNECT_TIMEOUT_MS = 2500;
-constexpr uint32_t MAX_BACKOFF_MS = 30000;
+// ---- scritti da una parte sola, letti da entrambe
+volatile bool g_enabled = false;
+volatile bool g_module = false;
+volatile bool g_open = false;
+volatile Access g_access = Access::Unknown;
+volatile uint32_t g_session = 0;
+volatile uint32_t g_lastRxAt = 0;
+uint32_t g_sent = 0;
+uint32_t g_received = 0;
+uint32_t g_repeated = 0;
+uint32_t g_collisions = 0;
+uint32_t g_lost = 0;
+uint32_t g_connectFailures = 0;
 
-bool wanted() { return cfg::config().cloud.enabled; }
-bool viaSerial() {
-  return SHELTR_HAS_USR_LINK && cfg::config().cloud.transport == cfg::CloudTransport::Usr;
+// ---- solo del task
+WiFiClient g_tcp;
+HardwareSerial *g_serial = nullptr;  // seriale dedicata al modulo (LilyGO)
+linkcodec::Decoder *g_decoder = nullptr;
+Settings g_current;
+uint32_t g_currentGeneration = 0;
+uint16_t g_messageId = 0;
+uint32_t g_connectedAt = 0;
+uint32_t g_nextAttempt = 0;
+uint32_t g_backoffMs = MIN_BACKOFF_MS;
+Outgoing g_flying;  // messaggio che aspetta la conferma
+bool g_waitingAck = false;
+uint32_t g_ackDeadline = 0;
+uint32_t g_lastByteAt = 0;
+bool g_writeFailed = false;
+Seen g_seen[8];
+size_t g_seenNext = 0;
+
+class Lock {
+ public:
+  Lock() { xSemaphoreTake(g_mutex, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(g_mutex); }
+};
+
+bool sharedBus() { return SHELTR_USR_ON_BUS && g_current.module; }
+
+void setError(const String &text) {
+  Lock lock;
+  g_lastError = text;
 }
 
-void onDecoded(const char *sub, const uint8_t *payload, size_t length, void *) {
+bool due(uint32_t at) { return static_cast<int32_t>(millis() - at) >= 0; }
+
+// Presentazione, ping e conferme non aspettano di essere in una casa.
+bool isControl(const String &sub) { return sub == "hello" || sub == "ping" || sub == "ack"; }
+// Messaggi che non possono andare persi: si ripetono finche' il portale li conferma.
+bool isKept(const String &sub) { return sub == "event" || sub == "config"; }
+// Il TCP consegna da solo; sulla linea del modulo due trasmissioni si possono scontrare.
+bool wantsAck(const String &sub) { return !isControl(sub) && (g_current.module || isKept(sub)); }
+
+void queueAck(const char *sub, uint16_t id) {
+  Outgoing item;
+  item.sub = "ack";
+  item.payload = String(sub) + "|" + id;
+  Lock lock;
+  g_out.push_front(item);
+}
+
+// Un messaggio ripetuto perche' si e' persa la nostra conferma non va eseguito due volte.
+bool alreadySeen(uint16_t id, const uint8_t *payload, size_t length) {
+  const uint16_t crc = linkcodec::crc16(payload, length);
+  const uint32_t now = millis();
+  for (const Seen &item : g_seen) {
+    if (item.at && item.id == id && item.crc == crc && now - item.at < DUPLICATE_WINDOW_MS) return true;
+  }
+  Seen &slot = g_seen[g_seenNext];
+  slot.id = id;
+  slot.crc = crc;
+  slot.at = now | 1;
+  g_seenNext = (g_seenNext + 1) % (sizeof(g_seen) / sizeof(g_seen[0]));
+  return false;
+}
+
+void onDecoded(const char *name, const uint8_t *payload, size_t length, uint16_t id, void *) {
+  const String sub(name);
+  const bool order = sub == "claimed" || sub == "cmd" || sub == "settings" || sub == "action";
+  // "who": il portale chiede chi c'e' dietro il modulo, si risponde presentandosi.
+  const bool question = sub == "who";
+  if (!order && !question && sub != "ack") return;  // es. l'eco dei nostri messaggi sulla linea del modulo
   g_received++;
-  g_lastRxAt = millis();
-  if (g_handler != nullptr) g_handler(String(sub), payload, length);
+  g_lastRxAt = millis() | 1;
+
+  if (sub == "ack") {
+    // "<sotto-topic>|<numero>"; i portali piu' vecchi mandano solo il sotto-topic.
+    const String text = String(reinterpret_cast<const char *>(payload), static_cast<unsigned int>(length));
+    if (g_waitingAck && (text == g_flying.sub || text == g_flying.sub + "|" + g_flying.id)) {
+      g_waitingAck = false;
+      g_flying = Outgoing();
+    }
+    return;
+  }
+  if (g_current.module && !question) {
+    // Sulla linea il portale non sa se siamo riusciti a leggerlo.
+    {
+      Lock lock;
+      if (g_in.size() >= MAX_IN_ITEMS) return;  // niente conferma: lo ripetera'
+    }
+    queueAck(name, id);
+    if (alreadySeen(id, payload, length)) return;
+  }
+  Incoming item;
+  item.sub = sub;
+  item.payload.assign(reinterpret_cast<const char *>(payload), length);
+  Lock lock;
+  g_in.push_back(std::move(item));
+}
+
+void onBusBytes(const uint8_t *data, size_t length) {
+  Lock lock;
+  if (g_busBytes.length() < 8192) g_busBytes.append(reinterpret_cast<const char *>(data), length);
 }
 
 void writeFrame(const char *frame, size_t length, void *) {
-  if (g_usingSerial) {
-    if (g_serial == nullptr || !g_serialOpen) return;
-    if (g_de >= 0) {
-      digitalWrite(g_de, HIGH);  // driver RS485 in trasmissione
-      delayMicroseconds(50);
+  if (g_writeFailed) return;
+  if (sharedBus()) {
+    for (uint8_t attempt = 0; attempt < MAX_COLLISIONS; attempt++) {
+      if (Bus.sendLink(frame, length)) {
+        delay(MODULE_FRAME_GAP_MS);
+        return;
+      }
+      g_collisions++;
+      delay(40 + esp_random() % 160);
     }
-    const size_t written = g_serial->write(reinterpret_cast<const uint8_t *>(frame), length);
-    g_serial->flush();
-    if (g_de >= 0) {
-      delayMicroseconds(50);
-      digitalWrite(g_de, LOW);  // torna in ascolto
-    }
-    if (written != length) g_writeErrors++;
-    delay(SERIAL_FRAME_GAP_MS);
+    g_writeFailed = true;
     return;
   }
-  if (!g_tcp.connected()) return;
-  if (g_tcp.write(reinterpret_cast<const uint8_t *>(frame), length) != length) {
-    g_writeErrors++;
-    g_lastError = F("scrittura fallita");
-    g_tcp.stop();
+  if (g_current.module) {
+    if (g_serial == nullptr) return;
+    const int8_t de = g_current.usr.de;
+    if (de >= 0) {
+      digitalWrite(de, HIGH);  // driver RS485 in trasmissione
+      delayMicroseconds(50);
+    }
+    g_serial->write(reinterpret_cast<const uint8_t *>(frame), length);
+    g_serial->flush();
+    if (de >= 0) {
+      delayMicroseconds(50);
+      digitalWrite(de, LOW);  // torna in ascolto
+    }
+    delay(MODULE_FRAME_GAP_MS);
+    return;
+  }
+  if (!g_tcp.connected() || g_tcp.write(reinterpret_cast<const uint8_t *>(frame), length) != length) {
+    g_writeFailed = true;
   }
 }
 
-void closeSerial() {
-  if (g_serial != nullptr && g_serialOpen) g_serial->end();
-  if (g_de >= 0) pinMode(g_de, INPUT);
-  g_serialOpen = false;
-}
-
-void openSerial() {
-#if SHELTR_HAS_USR_LINK
-  const cfg::CloudCfg &settings = cfg::config().cloud;
-  if (g_serial == nullptr) g_serial = new HardwareSerial(2);
-  g_tx = settings.usr.tx;
-  g_rx = settings.usr.rx;
-  g_de = settings.usr.de;
-  g_baud = settings.usr.baud;
-  g_serial->end();
-  g_serial->begin(g_baud, SERIAL_8N1, g_rx, g_tx);
-  g_serial->setRxBufferSize(2048);
-  if (g_de >= 0) {
-    pinMode(g_de, OUTPUT);
-    digitalWrite(g_de, LOW);
-  }
+void clearSession() {
+  g_access = Access::Unknown;
+  g_lastRxAt = 0;
   g_decoder->reset();
-  g_serialOpen = true;
-  g_session++;
-  g_connectedAt = millis();
-  log_i("Collegamento al portale via DR154: TX=%d RX=%d DE=%d baud=%u", g_tx, g_rx, g_de, g_baud);
-#endif
+  // Il messaggio rimasto a meta' torna in coda, tranne gli stati: dopo la presentazione si
+  // rimandano comunque tutti, aggiornati.
+  Lock lock;
+  if (g_waitingAck && isKept(g_flying.sub)) {
+    g_flying.tries = 0;
+    g_flying.notBefore = 0;
+    g_out.push_front(g_flying);
+  }
+  g_waitingAck = false;
+  g_flying = Outgoing();
+  g_in.clear();  // risposte della connessione di prima
+  for (auto it = g_out.begin(); it != g_out.end();) it = isKept(it->sub) ? it + 1 : g_out.erase(it);
 }
 
-void closeTcp() {
-  if (g_tcp.connected()) g_tcp.stop();
+void closeTransport() {
+  if (g_open || g_tcp.connected()) g_tcp.stop();
+  Bus.onLink(nullptr);
+  if (g_serial != nullptr) {
+    g_serial->end();
+    delete g_serial;
+    g_serial = nullptr;
+    if (g_current.usr.de >= 0) pinMode(g_current.usr.de, INPUT);
+  }
+  if (g_open) clearSession();
+  g_open = false;
+}
+
+void opened() {
+  clearSession();
+  g_connectedAt = millis();
+  g_session = g_session + 1;
+  g_open = true;
+}
+
+void openModule() {
+  if (sharedBus()) {
+    {
+      Lock lock;
+      g_busBytes.clear();
+    }
+    Bus.onLink(onBusBytes);
+    opened();
+    log_i("Collegamento al portale col DR154 sul bus RS485");
+    return;
+  }
+  const cfg::UsrLinkCfg &usr = g_current.usr;
+  g_serial = new HardwareSerial(2);
+  g_serial->setRxBufferSize(4096);  // solo a seriale chiusa
+  g_serial->begin(usr.baud, SERIAL_8N1, usr.rx, usr.tx);
+  if (usr.de >= 0) {
+    pinMode(usr.de, OUTPUT);
+    digitalWrite(usr.de, LOW);
+  }
+  opened();
+  log_i("Collegamento al portale via DR154: TX=%d RX=%d DE=%d baud=%u", usr.tx, usr.rx, usr.de, usr.baud);
+}
+
+// Si riprova sempre piu' di rado; un po' a caso, cosi' dopo un guasto del portale non
+// tornano tutti insieme. L'attesa si azzera solo quando il portale ci ha riconosciuti: chi
+// viene rifiutato non deve ricollegarsi ogni secondo.
+void retryLater() {
+  g_nextAttempt = millis() + g_backoffMs + esp_random() % (g_backoffMs / 4 + 1);
+  g_backoffMs = min<uint32_t>(g_backoffMs * 2, MAX_BACKOFF_MS);
 }
 
 void connectTcp() {
-  const cfg::CloudCfg &settings = cfg::config().cloud;
-  if (!settings.host.length()) {
-    g_lastError = F("indirizzo del portale mancante");
+  if (!g_current.host.length()) {
+    setError(F("indirizzo del portale mancante"));
     return;
   }
-  const uint32_t now = millis();
-  if (static_cast<int32_t>(now - g_nextAttempt) < 0 || !net::online()) return;
-  if (!g_tcp.connect(settings.host.c_str(), settings.port, CONNECT_TIMEOUT_MS)) {
+  if (!due(g_nextAttempt) || !net::online()) return;
+  if (!g_tcp.connect(g_current.host.c_str(), g_current.port, CONNECT_TIMEOUT_MS)) {
     g_connectFailures++;
-    g_lastError = String(F("portale non raggiungibile (")) + settings.host + ":" + settings.port + ")";
-    g_nextAttempt = now + g_backoffMs;
-    g_backoffMs = min<uint32_t>(g_backoffMs * 2, MAX_BACKOFF_MS);
-    log_w("Portale: %s", g_lastError.c_str());
+    setError(String(F("portale non raggiungibile (")) + g_current.host + ":" + g_current.port + ")");
+    retryLater();
+    log_w("Portale non raggiungibile: %s:%u", g_current.host.c_str(), g_current.port);
     return;
   }
   g_tcp.setNoDelay(true);
-  g_decoder->reset();
-  g_backoffMs = 2000;
-  g_lastError = "";
-  g_lastRxAt = 0;
-  g_connectedAt = now;
-  g_session++;
-  log_i("Collegato al portale %s:%u", settings.host.c_str(), settings.port);
+  retryLater();  // vale se la connessione cade prima di essere riconosciuti
+  setError("");
+  opened();
+  log_i("Collegato al portale %s:%u", g_current.host.c_str(), g_current.port);
+}
+
+void receive() {
+  uint8_t buffer[256];
+  if (sharedBus()) {
+    std::string bytes;
+    {
+      Lock lock;
+      bytes.swap(g_busBytes);
+    }
+    if (bytes.empty()) return;
+    g_lastByteAt = millis();
+    g_decoder->feed(reinterpret_cast<const uint8_t *>(bytes.data()), bytes.length());
+    return;
+  }
+  if (g_current.module) {
+    while (g_serial != nullptr && g_serial->available() > 0) {
+      const size_t got = g_serial->readBytes(buffer, min(sizeof(buffer), static_cast<size_t>(g_serial->available())));
+      if (got == 0) break;
+      g_lastByteAt = millis();
+      g_decoder->feed(buffer, got);
+    }
+    return;
+  }
+  while (g_tcp.available() > 0) {
+    {
+      Lock lock;  // il loop principale e' indietro: il portale aspetta (ci pensa il TCP)
+      if (g_in.size() >= MAX_IN_ITEMS) return;
+    }
+    const int got = g_tcp.read(buffer, sizeof(buffer));
+    if (got <= 0) break;
+    g_lastByteAt = millis();
+    g_decoder->feed(buffer, static_cast<size_t>(got));
+  }
+}
+
+// Prossimo messaggio che si puo' mandare adesso.
+bool take(Outgoing &item) {
+  Lock lock;
+  for (auto it = g_out.begin(); it != g_out.end(); ++it) {
+    if (!isControl(it->sub) && (g_waitingAck || g_access != Access::Paired || !due(it->notBefore))) continue;
+    item = std::move(*it);
+    g_out.erase(it);
+    return true;
+  }
+  return false;
+}
+
+void giveBack(Outgoing &item) {
+  if (++item.tries >= MAX_TRIES) {
+    if (!isKept(item.sub)) {
+      g_lost++;
+      return;
+    }
+    item.tries = 0;
+    item.notBefore = millis() + RETRY_LATER_MS;
+  }
+  Lock lock;
+  if (item.sub == "config") {
+    for (const Outgoing &other : g_out) {
+      if (other.sub == item.sub) return;  // ce n'e' gia' una piu' recente
+    }
+  }
+  g_out.push_front(std::move(item));
+}
+
+void transmit() {
+  const uint32_t silence = millis() - g_lastByteAt;
+  // Il portale sta mandando un messaggio lungo: sulla linea del modulo parla uno alla volta.
+  if (g_current.module && g_decoder->assembling() && silence < 1500) return;
+  if (g_waitingAck && due(g_ackDeadline) && silence > 3000) {
+    g_waitingAck = false;
+    g_repeated++;
+    Outgoing item = std::move(g_flying);
+    g_flying = Outgoing();
+    giveBack(item);
+  }
+  Outgoing item;
+  if (!take(item)) return;
+  if (item.id == 0) {
+    g_messageId = static_cast<uint16_t>((g_messageId % 0xFFFF) + 1);
+    item.id = g_messageId;  // resta lo stesso se si ripete: il portale scarta i doppioni
+  }
+  g_writeFailed = false;
+  if (!linkcodec::encode(item.sub.c_str(), reinterpret_cast<const uint8_t *>(item.payload.c_str()),
+                         item.payload.length(), item.id, writeFrame, nullptr, sharedBus())) {
+    g_lost++;
+    return;
+  }
+  if (g_writeFailed) {
+    if (!g_current.module) {
+      setError(F("connessione interrotta"));
+      g_tcp.stop();
+    }
+    if (!isControl(item.sub)) giveBack(item);
+    return;
+  }
+  g_sent++;
+  if (!wantsAck(item.sub)) return;
+  g_flying = std::move(item);
+  g_waitingAck = true;
+  g_ackDeadline = millis() + (g_current.module ? ACK_MODULE_MS : ACK_TCP_MS);
+}
+
+void step() {
+  Settings next;
+  bool changed = false;
+  {
+    Lock lock;
+    if (g_generation != g_currentGeneration) {
+      g_currentGeneration = g_generation;
+      g_lastError = "";
+      next = g_settings;
+      changed = true;
+    }
+  }
+  if (changed) {
+    closeTransport();  // con le impostazioni di prima: i pin del modulo sono quelli
+    g_current = next;
+    g_nextAttempt = millis() + 300;
+    g_backoffMs = MIN_BACKOFF_MS;
+  }
+  if (!g_current.enabled) return;
+
+  if (g_access == Access::Pending || g_access == Access::Paired) g_backoffMs = MIN_BACKOFF_MS;
+
+  if (g_current.module) {
+    if (!g_open) openModule();
+  } else {
+    if (g_open && !g_tcp.connected()) {
+      closeTransport();
+      retryLater();
+    }
+    if (!g_open) {
+      connectTcp();
+      return;
+    }
+  }
+  receive();
+  transmit();
+
+  // Collegato ma muto da troppo: la connessione e' morta anche se il TCP non lo sa.
+  const uint32_t since = g_lastRxAt ? g_lastRxAt : g_connectedAt;
+  if (!g_current.module && millis() - since > PING_TCP_MS * 5 / 2) {
+    log_w("Portale: nessuna risposta, mi ricollego");
+    setError(F("nessuna risposta dal portale"));
+    closeTransport();
+    retryLater();
+  }
+}
+
+void task(void *) {
+  for (;;) {
+    step();
+    delay(g_open ? 10 : 100);
+  }
 }
 
 }  // namespace
 
 void begin(MessageHandler handler) {
   g_handler = handler;
-  if (g_decoder == nullptr) g_decoder = new linkcodec::Decoder(onDecoded, nullptr);
+  g_mutex = xSemaphoreCreateMutex();
+  g_decoder = new linkcodec::Decoder(onDecoded, nullptr);
+  // A caso: dopo un riavvio il portale non deve scambiare i messaggi nuovi per ripetizioni.
+  g_messageId = static_cast<uint16_t>(esp_random());
   reload();
+  xTaskCreate(task, "portale", 7168, nullptr, 1, nullptr);
 }
 
 void reload() {
-  closeTcp();
-  closeSerial();
-  g_usingSerial = viaSerial();
-  g_nextAttempt = millis() + 500;
-  g_backoffMs = 2000;
-  g_lastRxAt = 0;
-  g_lastError = "";
+  const cfg::CloudCfg &cloud = cfg::config().cloud;
+  Lock lock;
+  g_settings.enabled = cloud.enabled;
+  g_settings.module = cloud.transport == cfg::CloudTransport::Usr;
+  g_settings.host = cloud.host;
+  g_settings.port = cloud.port;
+  g_settings.usr = cloud.usr;
+  g_enabled = cloud.enabled;
+  g_module = g_settings.module;
+  g_access = Access::Unknown;
+  g_generation++;
+  if (!cloud.enabled) g_out.clear();
 }
 
 void loop() {
-  if (!wanted()) {
-    closeTcp();
-    closeSerial();
-    return;
-  }
-  if (g_usingSerial != viaSerial()) reload();
-
-  uint8_t buffer[256];
-  if (g_usingSerial) {
-    if (!g_serialOpen) {
-      openSerial();
-      return;
+  while (true) {
+    Incoming item;
+    {
+      Lock lock;
+      if (g_in.empty()) return;
+      item = std::move(g_in.front());
+      g_in.pop_front();
     }
-    while (g_serial->available() > 0) {
-      const size_t read = g_serial->readBytes(buffer, sizeof(buffer));
-      if (read == 0) break;
-      g_decoder->feed(buffer, read);
+    if (g_handler != nullptr) {
+      g_handler(item.sub, reinterpret_cast<const uint8_t *>(item.payload.data()), item.payload.length());
     }
-    return;
-  }
-
-  if (!g_tcp.connected()) {
-    connectTcp();
-    return;
-  }
-  while (g_tcp.available() > 0) {
-    const int read = g_tcp.read(buffer, sizeof(buffer));
-    if (read <= 0) break;
-    g_decoder->feed(buffer, static_cast<size_t>(read));
-  }
-  // Collegato ma muto da troppo: la connessione e' morta anche se TCP non lo sa.
-  const uint32_t now = millis();
-  const uint32_t since = g_lastRxAt ? g_lastRxAt : g_connectedAt;
-  if (now - since > ALIVE_WINDOW_MS) {
-    log_w("Portale: nessuna risposta dal portale, mi ricollego");
-    g_lastError = F("nessuna risposta dal portale");
-    g_tcp.stop();
-    g_nextAttempt = now + 1000;
   }
 }
 
-bool send(const String &sub, const uint8_t *payload, size_t length) {
-  if (!wanted() || !open()) return false;
-  g_messageId = static_cast<uint16_t>((g_messageId % 0xFFFF) + 1);
-  if (!linkcodec::encode(sub.c_str(), payload, length, g_messageId, writeFrame, nullptr)) {
-    log_w("Incapsulamento '%s' non riuscito (%u byte)", sub.c_str(), static_cast<unsigned>(length));
+bool send(const String &sub, String payload) {
+  if (!g_enabled) return false;
+  if (payload.length() > linkcodec::MAX_MESSAGE_BYTES) {
+    log_w("Messaggio '%s' troppo grande per il portale (%u byte)", sub.c_str(), payload.length());
     return false;
   }
-  g_sent++;
+  Outgoing item;
+  item.sub = sub;
+  size_t bytes = payload.length();
+  item.payload = std::move(payload);
+  Lock lock;
+  if (sub != "pub" && sub != "event") {
+    // Presentazione, configurazione, ping: conta solo l'ultima.
+    for (auto it = g_out.begin(); it != g_out.end();) it = it->sub == sub ? g_out.erase(it) : it + 1;
+  }
+  // Coda piena (portale irraggiungibile): si perdono prima gli stati, poi gli eventi vecchi.
+  for (const Outgoing &other : g_out) bytes += other.payload.length();
+  while (!g_out.empty() && (g_out.size() >= MAX_OUT_ITEMS || bytes > MAX_OUT_BYTES)) {
+    auto victim = g_out.begin();
+    for (auto it = g_out.begin(); it != g_out.end(); ++it) {
+      if (it->sub == "pub") {
+        victim = it;
+        break;
+      }
+    }
+    bytes -= victim->payload.length();
+    g_out.erase(victim);
+    g_lost++;
+  }
+  g_out.push_back(std::move(item));
   return true;
 }
 
-bool send(const String &sub, const String &payload) {
-  return send(sub, reinterpret_cast<const uint8_t *>(payload.c_str()), payload.length());
-}
+void setAccess(Access access) { g_access = access; }
 
-bool open() {
-  if (!wanted()) return false;
-  return g_usingSerial ? g_serialOpen : g_tcp.connected();
-}
+bool open() { return g_enabled && g_open; }
 
 uint32_t session() { return g_session; }
 
 bool alive() {
   if (!open() || g_lastRxAt == 0) return false;
-  return (millis() - g_lastRxAt) < ALIVE_WINDOW_MS;
+  return millis() - g_lastRxAt < pingIntervalMs() * 5 / 2;
 }
 
-bool enabled() { return wanted(); }
+bool enabled() { return g_enabled; }
+
+bool viaModule() { return g_module; }
+
+uint32_t pingIntervalMs() { return g_module ? PING_MODULE_MS : PING_TCP_MS; }
 
 void statusJson(JsonObject out) {
-  const cfg::CloudCfg &settings = cfg::config().cloud;
-  out["enabled"] = wanted();
-  out["transport"] = viaSerial() ? "usr" : "tcp";
+  out["enabled"] = enabled();
+  out["transport"] = viaModule() ? "usr" : "tcp";
   out["open"] = open();
   out["alive"] = alive();
-  out["host"] = settings.host;
-  out["port"] = settings.port;
   out["sent"] = g_sent;
   out["received"] = g_received;
-  out["writeErrors"] = g_writeErrors;
+  out["repeated"] = g_repeated;
+  out["collisions"] = g_collisions;
+  out["lost"] = g_lost;
   out["connectFailures"] = g_connectFailures;
-  out["lastError"] = g_lastError;
-  out["lastRxAgoMs"] = g_lastRxAt ? (millis() - g_lastRxAt) : 0;
-  JsonObject usr = out["usr"].to<JsonObject>();
-  usr["tx"] = settings.usr.tx;
-  usr["rx"] = settings.usr.rx;
-  usr["de"] = settings.usr.de;
-  usr["baud"] = settings.usr.baud;
+  out["lastRxAgoMs"] = g_lastRxAt ? millis() - g_lastRxAt : 0;
   if (g_decoder != nullptr) {
     out["droppedFrames"] = g_decoder->droppedFrames();
     out["crcErrors"] = g_decoder->crcErrors();
   }
+  Lock lock;
+  out["host"] = g_settings.host;
+  out["port"] = g_settings.port;
+  out["queued"] = static_cast<uint32_t>(g_out.size());
+  out["lastError"] = g_lastError;
 }
 
 }  // namespace cloudlink

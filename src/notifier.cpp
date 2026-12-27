@@ -1,5 +1,10 @@
 #include "notifier.h"
 
+#include <ArduinoJson.h>
+
+#include <time.h>
+
+#include <deque>
 #include <map>
 
 #include "devices.h"
@@ -24,10 +29,44 @@ uint32_t g_nextCheckAt = 0;
 // canali) e vale la pena raggrupparli in una sola email.
 constexpr uint32_t CHECK_INTERVAL_MS = 2500;
 
+// Avvisi che aspettano una strada: il portale, oppure la posta.
+struct Notice {
+  String kind;
+  String event;
+  String text;
+};
+std::deque<Notice> g_notices;
+constexpr size_t MAX_NOTICES = 20;
+
+// Il portale si e' appena scollegato: di solito torna in pochi secondi, e l'avviso deve
+// arrivare da una parte sola.
+constexpr uint32_t CLOUD_GRACE_MS = 45000;
+uint32_t g_cloudSeenAt = 0;
+
 // Il portale c'e' e ci parla: le notifiche le manda lui.
 bool cloudHandlesNotifications() {
   const cfg::CloudCfg &cloud = cfg::config().cloud;
   return cloud.enabled && mqtt::cloudConnected();
+}
+
+void deliver() {
+  const uint32_t now = millis();
+  const bool cloudWanted = cfg::config().cloud.enabled;
+  const bool cloudReady = cloudHandlesNotifications();
+  if (cloudReady) g_cloudSeenAt = now;
+  while (!g_notices.empty()) {
+    const Notice &notice = g_notices.front();
+    if (cloudReady) {
+      mqtt::publishEvent(notice.event);  // da qui in poi lo tiene il collegamento, fino alla conferma
+    } else if (cloudWanted && now - g_cloudSeenAt < CLOUD_GRACE_MS) {
+      return;
+    } else if (mailer::configured() && net::online()) {
+      mailer::queue(notice.text, notice.text + "\r\n\r\n" + cfg::config().device.name);
+    } else if (cloudWanted || mailer::configured()) {
+      return;  // nessuna strada adesso: partira' al ritorno
+    }
+    g_notices.pop_front();
+  }
 }
 
 String describe(const cfg::Board &board, const String &entityId) {
@@ -65,6 +104,7 @@ void begin() {
 }
 
 void loop() {
+  deliver();
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - g_nextCheckAt) < 0) return;
   g_nextCheckAt = now + CHECK_INTERVAL_MS;
@@ -105,9 +145,20 @@ void loop() {
   mailer::queue(subject, body);
 }
 
+void raise(const char *kind, const String &event, const String &text) {
+  // Corrente tornata prima che si potesse dire che mancava: un avviso solo, l'ultimo, che
+  // dice gia' da quando a quando.
+  if (String(kind) == "power-restored") {
+    for (auto it = g_notices.begin(); it != g_notices.end();) {
+      it = it->kind.startsWith("power-") ? g_notices.erase(it) : it + 1;
+    }
+  }
+  if (g_notices.size() >= MAX_NOTICES) g_notices.pop_front();
+  g_notices.push_back({kind, event, text});
+  deliver();
+}
+
 void inputTriggered(size_t index) {
-  if (cloudHandlesNotifications()) return;  // lo notifica il portale
-  if (!mailer::configured() || !net::online()) return;
   const std::vector<cfg::InputCfg> &inputs = cfg::config().inputs;
   if (index >= inputs.size()) return;
   const cfg::InputCfg &item = inputs[index];
@@ -116,7 +167,19 @@ void inputTriggered(size_t index) {
   const String room = cfg::cleanText(item.room, "");
   const String name = (room.length() && room != "Senza stanza") ? (item.name + " (" + room + ")") : item.name;
   const String text = item.notifyText.length() ? item.notifyText : (name + ": attivato");
-  mailer::queue(text, text + "\r\n\r\n" + cfg::config().device.name);
+
+  JsonDocument doc;
+  JsonObject root = doc.to<JsonObject>();
+  root["type"] = "input";
+  root["id"] = String("input-") + index;
+  root["name"] = item.name;
+  root["room"] = item.room;
+  root["text"] = item.notifyText;
+  root["active"] = true;
+  if (devices::timeSynced()) root["at"] = static_cast<uint32_t>(time(nullptr));
+  String event;
+  serializeJson(doc, event);
+  raise("input", event, text);
 }
 
 }  // namespace notifier

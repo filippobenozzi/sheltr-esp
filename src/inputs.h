@@ -4,8 +4,8 @@
 #include <ArduinoJson.h>
 
 // Otto ingressi digitali: un fronte attivo avvia la sequenza assegnata.
-// I pin e i parametri elettrici si impostano in Sistema, la sequenza da avviare
-// si sceglie dal Controllo.
+// Nome, sequenza e notifica si scelgono in Configurazione; pin e parametri elettrici stanno in
+// Sistema, dove la scheda permette di cambiarli.
 namespace inputs {
 
 void begin();
@@ -15,5 +15,7 @@ void loop();
 void reconfigure();
 
 void statusJson(JsonArray out);
+// Per il portale: solo gli ingressi in uso e solo quello che mostra.
+void cloudJson(JsonArray out);
 
 }  // namespace inputs

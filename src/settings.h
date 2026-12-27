@@ -64,7 +64,7 @@ struct Sequence {
 };
 
 // Ingresso digitale: un contatto che avvia una sequenza.
-// I parametri hardware si impostano in Sistema, la sequenza si assegna dal Controllo.
+// Nome, sequenza e notifica si impostano in Configurazione, i parametri elettrici in Sistema.
 struct InputCfg {
   bool enabled = false;
   int8_t gpio = -1;
@@ -81,6 +81,7 @@ struct InputCfg {
 };
 
 constexpr size_t INPUT_COUNT = 8;
+constexpr size_t MAX_BOARDS = 32;
 
 struct Board {
   String id;
@@ -170,15 +171,12 @@ struct MqttCfg {
   uint16_t stateIntervalSec = 30;
 };
 
-// Come il gateway raggiunge il portale.
-//  - CloudTransport::Mqtt: rete propria (WiFi/Ethernet), client MQTT sul dispositivo;
-//  - CloudTransport::Usr: nessuna rete propria, la connettivita' la da' un modulo
-//    USR DR154 collegato in RS485 sulla seriale, che fa da ponte verso il broker.
-// Come si raggiunge il gateway TCP del portale: con la rete propria o attraverso un DR154.
+// Come si raggiunge il gateway TCP del portale: con la rete propria (WiFi/Ethernet) o
+// attraverso un modulo USR DR154 collegato in RS485.
 enum class CloudTransport : uint8_t { Tcp = 0, Usr = 1 };
 
-// Collegamento seriale verso il modulo USR DR154 (di default la UART0, quella dei
-// pin di programmazione GPIO1/GPIO3).
+// Seriale verso il modulo USR DR154, dove e' dedicata (LilyGO). Sul Cerebro Remote il modulo
+// sta sul bus delle schede e questi valori non si usano.
 struct UsrLinkCfg {
   int8_t tx = 1;
   int8_t rx = 3;
@@ -200,13 +198,26 @@ struct CloudCfg {
   String instanceId;
   String instanceName = SHELTR_PRODUCT_NAME;
   String key;
-  String payloadFormat = "frame_hex_space_crlf";
   // Ultima revisione di impostazioni (preferiti/profili) applicata dal cloud: evita
   // che un messaggio vecchio sovrascriva modifiche fatte dopo in locale.
   uint32_t settingsRevision = 0;
-  // Heartbeat verso il portale: ogni quanti secondi ripubblicare lo stato delle
-  // schede, così il cloud sa che il gateway è vivo. 0 = disattivato.
-  uint16_t heartbeatSec = 300;
+};
+
+// Aspetto dell'interfaccia web: vale per tutti quelli che la aprono.
+struct UiCfg {
+  String theme = "auto";  // light | dark | auto (segue il telefono o il computer)
+};
+
+// Alimentazione (dove la scheda la sente, vedi power.h).
+struct PowerCfg {
+  bool battery = SHELTR_HAS_POWER_SENSE;  // c'e' la batteria di riserva
+  bool notify = true;                     // avvisa quando manca la corrente e quando torna
+};
+
+// Display del Cerebro Remote.
+struct DisplayCfg {
+  bool showThermostat = false;  // false = rete, indirizzo e Zigbee
+  String thermostat;            // canale (<scheda>-c<n>) mostrato e comandato dai tre tasti
 };
 
 // Notifiche via email mandate dal gateway stesso. Servono quando non c'e' il
@@ -239,6 +250,9 @@ struct Config {
   MqttCfg mqtt;
   CloudCfg cloud;
   EmailCfg email;
+  UiCfg ui;
+  PowerCfg power;
+  DisplayCfg display;
   std::map<String, String> roomColors;
   std::vector<Board> boards;
   std::vector<Sequence> sequences;
@@ -264,10 +278,13 @@ void profileJson(const Profile &profile, const String &kind, JsonObject out);
 // Serializza una sequenza completa (passi e orari) per il portale.
 void sequenceJson(const Sequence &sequence, JsonObject out);
 
-// Applica preferiti e profili orari arrivati dal cloud (topic <istanza>/settings).
-// Tocca solo i canali indicati: schede, stanze e nomi restano di competenza locale.
-// Ritorna true se qualcosa e' cambiato (allora va salvato e ripubblicato).
+// Applica le impostazioni arrivate dal portale: moduli (nomi, stanze, preferiti, notifiche,
+// programmi orari), ingressi, sequenze, colori, polling e batteria. I moduli che il portale
+// non nomina restano. Ritorna true se qualcosa e' cambiato (allora va salvato e ripubblicato).
 bool applyCloudSettings(JsonObjectConst input);
+
+// Toglie un modulo del bus (chiesto dal portale). I dispositivi Zigbee si tolgono dalla loro rete.
+bool removeBoard(const String &id);
 
 // Utility condivise
 String slugify(const String &value, const String &fallback);

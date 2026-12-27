@@ -6,6 +6,7 @@
 #include <functional>
 
 #include "board_pins.h"
+#include "link_stream.h"
 #include "protocol.h"
 
 // Trasporto seriale del protocollo 1.6.
@@ -57,6 +58,16 @@ class SheltrBus {
   // cosi' sul bus si vedono come normali schede.
   void onFrame(FrameHandler handler) { frameHandler_ = handler; }
   void reply(const uint8_t *raw);
+
+  // Collegamento al portale con un DR154 sullo stesso RS485 delle schede (Cerebro Remote):
+  // i messaggi del portale si dividono dalle trame delle schede e vanno a `handler`.
+  // nullptr = sulla linea ci sono solo le schede. Si puo' chiamare da qualunque task.
+  using LinkHandler = void (*)(const uint8_t *data, size_t length);
+  void onLink(LinkHandler handler);
+  // Manda un messaggio del portale quando la linea e' libera. false = si e' scontrato con
+  // un'altra trasmissione e va ripetuto.
+  bool sendLink(const char *frame, size_t length);
+
   uint32_t triggerCount() const { return triggers_; }
   uint16_t lastTrigger() const { return lastTrigger_; }
 
@@ -72,9 +83,17 @@ class SheltrBus {
 
  private:
   Result transact(const uint8_t *raw, bool waitResponse, Validator validator);
-  void write(const uint8_t *raw);
+  // Trasmette e toglie l'eco. false = l'eco e' diversa da quello che si e' mandato.
+  bool write(const uint8_t *data, size_t length);
+  // Sposta i byte arrivati dalla seriale a chi spettano.
+  void pump();
+  // Prossimo byte delle schede, -1 se non ce ne sono.
+  int read();
+  void keepForListen();
 
   HardwareSerial *serial_ = nullptr;
+  volatile LinkHandler link_ = nullptr;
+  linkcodec::StreamSplitter splitter_;
   SemaphoreHandle_t mutex_ = nullptr;
   int8_t rxPin_ = -1;
   int8_t txPin_ = -1;
@@ -91,6 +110,7 @@ class SheltrBus {
   uint8_t listenBuffer_[64] = {0};
   size_t listenUsed_ = 0;
   uint32_t listenLastByteAt_ = 0;
+  uint32_t lastRxAt_ = 0;
   uint32_t triggers_ = 0;
   uint16_t lastTrigger_ = 0;
 };

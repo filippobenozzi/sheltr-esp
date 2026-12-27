@@ -26,15 +26,19 @@ jobs:
         run: |
           FLAGS="-std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
           Z=boards/zigbee-coordinator/src
-          g++ $FLAGS -I src test/link_codec_host_test.cpp src/link_codec.cpp -o /tmp/link &
+          g++ $FLAGS -I src test/link_codec_host_test.cpp src/link_codec.cpp src/link_stream.cpp -o /tmp/link &
           g++ $FLAGS -I src test/smtp_session_host_test.cpp src/smtp_session.cpp -o /tmp/smtp &
           g++ $FLAGS -I src test/display_host_test.cpp src/display_layout.cpp -o /tmp/display &
+          g++ $FLAGS -I src test/panel_host_test.cpp -o /tmp/panel &
           g++ $FLAGS -I $Z test/zigbee_coordinator_host_test.cpp $Z/zcl.cpp $Z/device.cpp $Z/tuya.cpp $Z/coordinator.cpp -o /tmp/zigbee &
           # Da una copia: cosi' gli #include trovano le controfigure in test/stubs.
           mkdir -p /tmp/orari && cp src/schedules.* /tmp/orari
           g++ $FLAGS -I /tmp/orari -I test/stubs test/schedules_host_test.cpp /tmp/orari/schedules.cpp -o /tmp/schedules &
+          mkdir -p /tmp/conf && cp src/settings.* src/json_utils.h src/board_pins.h /tmp/conf
+          git clone -q --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson.git /tmp/ArduinoJson
+          g++ $FLAGS -DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I /tmp/conf -I test/stubs/esp32 -I /tmp/ArduinoJson/src test/settings_host_test.cpp /tmp/conf/settings.cpp -o /tmp/settings &
           wait
-          for test in link smtp display zigbee schedules; do timeout 60 /tmp/$test; done
+          for test in link smtp display panel zigbee schedules settings; do timeout 60 /tmp/$test; done
 
   build:
     name: Compila firmware (T-ETH-Lite-ESP32S3)

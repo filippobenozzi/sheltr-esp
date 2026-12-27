@@ -33,9 +33,24 @@ struct View {
   std::string lastJoined;
 
   bool hasMains = false;
-  bool battery = false;
+  bool battery = false;     // mancano i 12 V dell'alimentatore
+  bool hasBattery = true;   // senza batteria montata la corrente arriva dalla USB
   bool hasTemperature = false;
   float temperature = 0;
+
+  // Modalita' termostato: prende il posto della schermata con rete e indirizzo.
+  bool thermostat = false;
+  std::string name;
+  bool reachable = true;
+  bool hasRoom = false;
+  float room = 0;  // temperatura misurata
+  float setpoint = 21;
+  bool on = true;
+  bool running = false;  // sta scaldando (o raffrescando)
+  bool cooling = false;
+  bool pending = false;  // regolazione fatta coi tasti, non ancora mandata
+  bool sending = false;
+  bool failed = false;
 
   unsigned tick = 0;  // avanza di uno ogni 3 s: scorre i testi troppo lunghi
 };

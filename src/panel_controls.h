@@ -1,0 +1,162 @@
+#pragma once
+
+// I tre tasti del Cerebro Remote in modalita' termostato: da pressioni a comandi. Non dipende
+// da Arduino: si prova sull'host (test/panel_host_test.cpp).
+//
+//   sinistra  -0,5 °C        centro  accende e spegne        destra  +0,5 °C
+//
+// Tenendo premuto - o + si scorre veloci. Come nell'interfaccia web il valore parte dopo tre
+// secondi di pausa, cosi' una regolazione di 3 gradi manda un comando solo. Tenendo premuto
+// il tasto centrale si rivede la schermata con rete e indirizzo.
+
+#include <stdint.h>
+
+namespace panel {
+
+class Controls {
+ public:
+  struct Raw {
+    bool minus = false;
+    bool power = false;
+    bool plus = false;
+  };
+  struct Order {
+    bool ready = false;
+    bool hasSetpoint = false;
+    float setpoint = 0;
+    int8_t power = -1;  // -1 = non cambia
+  };
+
+  static constexpr uint32_t DEBOUNCE_MS = 30;
+  static constexpr uint32_t REPEAT_AFTER_MS = 600;
+  static constexpr uint32_t REPEAT_EVERY_MS = 200;
+  static constexpr uint32_t SEND_AFTER_MS = 3000;
+  static constexpr uint32_t LONG_PRESS_MS = 1200;
+  static constexpr uint32_t INFO_MS = 15000;
+  static constexpr float STEP = 0.5f;
+  static constexpr float MIN = 5.0f;
+  static constexpr float MAX = 30.0f;
+
+  // `isOn` e `setpoint`: com'e' adesso il termostato.
+  void update(const Raw &raw, bool isOn, float setpoint, uint32_t now) {
+    const bool minus = minus_.update(raw.minus, now);
+    const bool plus = plus_.update(raw.plus, now);
+    const bool power = power_.update(raw.power, now);
+
+    if ((minus || plus) && info(now)) {
+      closeInfo();  // il primo tocco chiude soltanto
+      minus_.ignore();
+      plus_.ignore();
+    } else if (minus_.fires(minus, now) != plus_.fires(plus, now)) {
+      const float base = pending_ ? value_ : setpoint;
+      const int half = static_cast<int>(base * 2.0f + 0.5f) + (plus_.down() ? 1 : -1);
+      value_ = clamp(static_cast<float>(half) * STEP);
+      pending_ = true;
+      sendAt_ = now + SEND_AFTER_MS;
+    }
+
+    if (power) longPress_ = false;
+    if (power_.down() && !longPress_ && now - power_.since() >= LONG_PRESS_MS) {
+      longPress_ = true;
+      infoUntil_ = now + INFO_MS;
+      info_ = true;
+    }
+    if (power_.released()) {
+      if (longPress_) {
+        longPress_ = false;
+      } else if (info(now)) {
+        closeInfo();
+      } else {
+        order_ = Order();
+        order_.ready = true;
+        order_.power = isOn ? 0 : 1;
+        if (!isOn && pending_) {  // accendere usa subito il valore scelto, spegnere lo annulla
+          order_.hasSetpoint = true;
+          order_.setpoint = value_;
+        }
+        pending_ = false;
+      }
+    }
+
+    const bool held = minus_.down() || plus_.down();
+    if (pending_ && held) sendAt_ = now + SEND_AFTER_MS;
+    if (pending_ && static_cast<int32_t>(now - sendAt_) >= 0) {
+      order_ = Order();
+      order_.ready = true;
+      order_.hasSetpoint = true;
+      order_.setpoint = value_;
+      pending_ = false;
+    }
+  }
+
+  // Comando da eseguire, una volta sola.
+  Order take() {
+    const Order order = order_;
+    order_ = Order();
+    return order;
+  }
+
+  bool pending() const { return pending_; }
+  float pendingSetpoint() const { return value_; }
+  bool info(uint32_t now) const { return info_ && static_cast<int32_t>(now - infoUntil_) < 0; }
+
+ private:
+  class Key {
+   public:
+    // true sul fronte di pressione.
+    bool update(bool raw, uint32_t now) {
+      released_ = false;
+      if (raw != raw_) {
+        raw_ = raw;
+        changedAt_ = now;
+      }
+      if (raw_ == down_ || now - changedAt_ < DEBOUNCE_MS) return false;
+      down_ = raw_;
+      if (!down_) {
+        released_ = true;
+        ignored_ = false;
+        return false;
+      }
+      since_ = now;
+      repeatAt_ = now + REPEAT_AFTER_MS;
+      return true;
+    }
+    // true alla pressione e poi a ripetizione finche' si tiene premuto.
+    bool fires(bool pressed, uint32_t now) {
+      if (ignored_) return false;
+      if (pressed) return true;
+      if (!down_ || static_cast<int32_t>(now - repeatAt_) < 0) return false;
+      repeatAt_ = now + REPEAT_EVERY_MS;
+      return true;
+    }
+    void ignore() { ignored_ = down_; }
+    bool down() const { return down_; }
+    bool released() const { return released_; }
+    uint32_t since() const { return since_; }
+
+   private:
+    bool raw_ = false;
+    bool down_ = false;
+    bool released_ = false;
+    bool ignored_ = false;
+    uint32_t changedAt_ = 0;
+    uint32_t since_ = 0;
+    uint32_t repeatAt_ = 0;
+  };
+
+  static float clamp(float value) { return value < MIN ? MIN : value > MAX ? MAX : value; }
+  void closeInfo() { info_ = false; }
+
+  Key minus_;
+  Key power_;
+  Key plus_;
+  Order order_;
+  bool pending_ = false;
+  float value_ = 0;
+  uint32_t sendAt_ = 0;
+  bool longPress_ = false;
+  bool info_ = false;
+  uint32_t infoUntil_ = 0;
+};
+
+}  // namespace panel

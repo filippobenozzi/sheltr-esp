@@ -2,7 +2,7 @@
 
 Versione del gateway per la scheda **Cerebro Remote** (PCB «USR_Backup»): display, RS485, orologio,
 batteria di riserva e un secondo micro che fa da **coordinatore Zigbee**. Non ha l'Ethernet: sta in rete
-via WiFi. Tutto il resto (schede, stanze, sequenze, MQTT, portale) è identico a Cerebro Lite.
+via WiFi, e raggiunge il portale col WiFi oppure con un modulo 4G DR154. Tutto il resto (schede, stanze, sequenze, MQTT, portale) è identico a Cerebro Lite.
 
 | Sigla | Componente | Compito |
 |---|---|---|
@@ -19,7 +19,8 @@ U1 e U6 si parlano su una seriale interna a 115200 baud.
 ## Installazione
 
 I due micro si programmano **uno alla volta**, ciascuno dalla propria USB, dalla
-[pagina di flash](https://filippobenozzi.github.io/sheltr-esp/) oppure da riga di comando:
+[pagina di flash](https://filippobenozzi.github.io/sheltr-esp/), dal portale (*Tools → Firmware*, che aggiornando
+tiene la configurazione) oppure da riga di comando:
 
 ```bash
 # U1, gateway
@@ -38,18 +39,67 @@ Su quella di U6 si vede se i due micro si parlano: `Linea dal gateway: presente`
 `Il gateway si e' presentato` che i suoi messaggi arrivano. Se questa riga si **ripete** ogni 3 secondi è U1 a
 non ricevere le risposte.
 
-## Display
+## Display e tasti
 
 | Situazione | Cosa mostra |
 |---|---|
 | Nessuna rete configurata, o rete non raggiungibile | nome e **password dell'hotspot**, indirizzo `192.168.4.1` |
 | In rete | nome del WiFi, **IP locale**, `cerebro.local`, dispositivi Zigbee |
 | Abbinamento in corso | conto alla rovescia e ultimo dispositivo trovato |
+| Modalità termostato | stanza, **temperatura** in grande, setpoint, acceso o spento |
 
-In alto data e ora, in basso alimentazione (`RETE` o `BATTERIA`) e temperatura della sonda sulla scheda.
+In alto data e ora, in basso alimentazione (`RETE`, `BATTERIA` o `USB`) e temperatura della sonda sulla scheda.
 
 La password dell'hotspot è in chiaro sul display: chi vede il quadro può entrare nella configurazione
 quando il dispositivo è senza rete. Si cambia in *Sistema → Rete*.
+
+### Modalità termostato
+
+In *Configurazione → Display e tasti* scegli **Termostato** e quale comandare, fra quelli sul bus e quelli Zigbee. Da
+quel momento i tre tasti servono a lui:
+
+| Tasto | Cosa fa |
+|---|---|
+| sinistro | abbassa di mezzo grado (tenuto premuto, scorre) |
+| centrale | accende e spegne |
+| destro | alza di mezzo grado (tenuto premuto, scorre) |
+
+La temperatura scelta parte **dopo 3 secondi** di pausa, come dall'interfaccia web, fra 5 e 30 °C. Accendendo con un
+valore appena scelto parte subito quello; spegnendo lo si annulla.
+
+Tenendo premuto il tasto centrale per poco più di un secondo si rivedono per 15 secondi rete e indirizzo. Con la
+modalità attiva i tasti non fanno scattare gli ingressi 3–5.
+
+## Alimentazione e batteria
+
+La scheda sente se ci sono i 12 V, ma non se una batteria è collegata: se c'è, dillo in *Configurazione →
+Alimentazione* con **Batteria di riserva montata**. La barra in alto mostra **Rete**, **Batteria** o, senza batteria
+dichiarata e senza 12 V, **USB**.
+
+Con **Avvisami quando manca la corrente e quando torna** il gateway manda una notifica se l'interruzione dura almeno
+10 secondi, e un'altra quando la corrente torna, con la durata. La manda il portale (push, email, Telegram); se il
+portale non si raggiunge entro 45 secondi parte via email, se è configurata. Se non c'è nessuna strada (col blackout si
+spegne anche il router) l'avviso resta in coda e parte appena si può, con l'ora giusta. Col **DR154**, che la scheda
+alimenta anche a batteria, arriva subito.
+
+I due interruttori ci sono anche nel portale (pagina del gateway → *Impostazioni → Mancanza di corrente*): si cambiano da
+una parte o dall'altra.
+
+## Connettori del bus e del DR154
+
+I due connettori portano lo stesso RS485, ma **12 V e GND sono scambiati**:
+
+| Piedino | J6, bianco (sotto la USB di U1): DR154 | J5, verde (vicino allo XIAO): schede |
+|---|---|---|
+| 1 | B | B |
+| 2 | A | A |
+| 3 | GND | +12 V |
+| 4 | +12 V | GND |
+
+> Un cavo dritto fra il bianco e il verde mette in **corto** l'alimentazione.
+
+Il DR154 e le schede stanno quindi sulla stessa linea, a **9600 8N1**: il gateway li fa parlare uno alla volta
+([come](07-portale-cerebro.md#sullo-stesso-bus-delle-schede)).
 
 ## Primo avvio
 
@@ -163,7 +213,8 @@ Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il 
 | Tasti 1 / 2 / 3 | 3 / 22 / 21 |
 | Relè 1 / 2 | 19 / 18 |
 
-I tasti e i due ingressi sono gli ingressi digitali 1–5 e si assegnano come su Cerebro Lite. I relè sulla
+I due ingressi e i tasti sono gli ingressi digitali 1–5 e si assegnano come su Cerebro Lite (i tasti, finché il display
+non è in modalità termostato). Sul pannello, da sinistra, i tasti sono 3, 2 e 1. I relè sulla
 scheda per ora restano spenti: nessuna funzione li usa.
 
 Sul PCB attuale RX del transceiver, sonda Dallas e I2C hanno le resistenze o l'uscita a **5 V**, mentre i pin

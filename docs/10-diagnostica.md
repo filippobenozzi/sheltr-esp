@@ -88,13 +88,13 @@ salvata.
 
 ### Il gateway non compare nel portale
 
-- *Configurazione → Smart Domo Cerebro* mostra lo stato: **Collegamento…** con l'ultimo errore vuol dire che il
+- *Configurazione → Portale Smart Domo Cerebro* mostra lo stato: **Collegamento…** con l'ultimo errore vuol dire che il
   portale non è raggiungibile (indirizzo, porta 7700 chiusa da un firewall, rete senza internet).
 - Con il modulo DR154: il modulo deve avere la configurazione unica del portale e la stessa velocità
   seriale impostata qui (9600 di default; nel portale, pagina del DR154 → *Diagnostica* → *Seriale del
-  modulo*).
+  modulo*). Sul Cerebro Remote controlla che sia sul **connettore bianco**, non sul verde.
 - **Rifiutato**: il portale conosce questo gateway con un'altra chiave (per esempio dopo un ripristino di
-  fabbrica). Toglilo dalla casa nel portale e aggiungilo di nuovo.
+  fabbrica). Nel portale apri il gateway e premi *Impostazioni → Abbina di nuovo*.
 
 ### OTA fallito
 

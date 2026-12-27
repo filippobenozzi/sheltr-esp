@@ -631,7 +631,7 @@ void statusJson(JsonObject out, bool refresh, const std::vector<uint8_t> *refres
   out["firmware"] = SHELTR_FW_VERSION;
   out["updatedAt"] = isoTimestamp();
   out["dataSaver"] = false;
-  out["payloadFormat"] = current.cloud.payloadFormat;
+  out["payloadFormat"] = "frame_hex_space_crlf";
 
   JsonObject device = out["device"].to<JsonObject>();
   device["id"] = current.device.id;

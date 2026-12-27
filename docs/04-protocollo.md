@@ -87,14 +87,8 @@ Cloud per inoltrare verbatim i frame ricevuti dal portale.
 
 ## Formati payload
 
-Quando i frame viaggiano su MQTT vengono codificati con uno dei formati del portale:
-
-| Formato | Esempio |
-|---|---|
-| `frame_hex_space` | `49 01 51 41 00 00 00 00 00 00 00 00 00 46` |
-| `frame_hex_compact` | `4901514100000000000000000046` |
-| `frame_hex_space_crlf` | come `frame_hex_space` + `\r\n` (default) |
-| `frame_hex_compact_crlf` | come `frame_hex_compact` + `\r\n` |
+Verso il portale e su MQTT i frame viaggiano in esadecimale, con gli spazi:
+`49 01 51 41 00 00 00 00 00 00 00 00 00 46`.
 
 In ricezione il firmware accetta indifferentemente payload binari o esadecimali: cerca la sequenza
 `0x49 … 0x46` lunga 14 byte.
