@@ -6,6 +6,7 @@
 
 #include "devices.h"
 #include "display.h"
+#include "pairing_screen.h"
 #include "panel_controls.h"
 #include "restart_chord.h"
 #include "settings.h"
@@ -35,6 +36,13 @@ uint32_t g_failedUntil = 0;
 RestartChord g_chord;
 int g_countdown = -1;       // quello che mostra il display; -1 = nessun conto
 uint32_t g_restartAt = 0;   // 0 = nessun riavvio
+PairingScreen g_pairing;
+int g_pairingIn = -1;       // conto alla rovescia del pairing; -1 = nessuno
+constexpr uint16_t PAIRING_S = 180;
+// I tre tasti si premono insieme, ma non nello stesso istante; quello centrale puo' essere
+// l'inizio di una pressione lunga.
+constexpr uint32_t CHORD_WAIT_MS = 400;
+constexpr uint32_t CENTER_WAIT_MS = Controls::LONG_PRESS_MS + 200;
 constexpr uint32_t RESTART_SHOWN_MS = 900;  // il tempo di leggere lo zero
 
 cfg::Board *thermostatBoard(const String &id) {
@@ -92,6 +100,9 @@ void queue(const Controls::Order &order, uint32_t now) {
 
 bool pressed(int pin) { return digitalRead(pin) == LOW; }
 
+// Tenendo premuto il tasto centrale si puo' arrivare al pairing.
+bool mayPair() { return !g_pairing.visible() && display::present() && zigbee::ready(); }
+
 // true finche' i tasti sono della combinazione di riavvio.
 bool restartChord(uint32_t now) {
   if (g_restartAt != 0) {
@@ -135,23 +146,56 @@ bool isButton(int8_t gpio) { return gpio == PIN_SW1 || gpio == PIN_SW2 || gpio =
 
 bool ownsButton(int8_t gpio) { return active() && isButton(gpio); }
 
-bool buttonsMuted() { return g_chord.muted(); }
+bool muted(int8_t gpio) {
+  return g_chord.muted() || (gpio == PIN_SW2 && (g_pairingIn >= 0 || g_pairing.visible()));
+}
+
+uint32_t decideAfterMs(int8_t gpio) { return gpio == PIN_SW2 && mayPair() ? CENTER_WAIT_MS : CHORD_WAIT_MS; }
 
 void loop() {
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - g_nextCheck) >= 0) check();
-  if (restartChord(now) || !active()) return;
+  g_pairing.update(zigbee::pairingLeft(), zigbee::joinedAt(), now);
+  if (restartChord(now)) {
+    g_pairingIn = -1;
+    return;
+  }
 
-  const devices::ThermostatState *state = devices::thermostatState(g_target);
+  const devices::ThermostatState *state = active() ? devices::thermostatState(g_target) : nullptr;
   Controls::Raw raw;
-  raw.minus = pressed(PIN_SW3);  // col display dritto, da sinistra: SW3, SW2, SW1
-  raw.power = pressed(PIN_SW2);
-  raw.plus = pressed(PIN_SW1);
-  raw.locked = g_locked;
+  raw.power = pressed(PIN_SW2);  // col display dritto, da sinistra: SW3, SW2, SW1
+  if (active()) {
+    raw.minus = pressed(PIN_SW3);
+    raw.plus = pressed(PIN_SW1);
+    raw.locked = g_locked;
+  }
+  raw.covered = g_pairing.visible();
+  raw.pairing = mayPair();
   const bool wasPending = g_controls.pending();
   const float before = g_controls.pendingSetpoint();
   g_controls.update(raw, state == nullptr || state->isOn != 0, state == nullptr ? 21.0f : state->setpoint, now);
   if (g_controls.pending() != wasPending || g_controls.pendingSetpoint() != before) display::refresh();
+
+  const int pairingIn = g_controls.countdown(now);
+  if (pairingIn != g_pairingIn) {
+    g_pairingIn = pairingIn;
+    display::refresh();
+  }
+  String error;
+  if (g_controls.takePair()) {
+    if (!zigbee::pair(PAIRING_S, error)) g_controls.openInfo(now);  // li' si legge lo stato della rete Zigbee
+    log_i("Pairing Zigbee dal tasto%s%s", error.length() ? ": " : "", error.c_str());
+    display::refresh();
+  }
+  if (g_controls.takeClose()) {
+    if (zigbee::pairingLeft() > 0) zigbee::pair(0, error);
+    g_pairing.dismiss();
+    display::refresh();
+  }
+  if (!active()) {  // i tasti sono ingressi (vedi inputs.cpp)
+    g_controls.take();
+    return;
+  }
 
   const bool turn = g_controls.takeTurn() && g_pages > 1;
   if (turn) g_controls.sendNow();
@@ -164,13 +208,26 @@ void loop() {
   if (g_order.ready && static_cast<int32_t>(now - g_runAt) >= 0) runOrder();
 }
 
-bool fill(display::View &view) {
-  view.countdown = g_countdown;
-  if (!active() || g_controls.info(millis())) return false;
+void fill(display::View &view) {
+  view.countdown = g_countdown >= 0 ? g_countdown : g_pairingIn;
+  view.countdownToPairing = g_countdown < 0;
+
+  view.pairing = g_pairing.visible();
+  view.pairingLeft = zigbee::pairingLeft();
+  zigbee::Joined joined;
+  if (view.pairing && zigbee::joined(joined)) {
+    view.found = joined.stage == "ready"    ? display::Found::Ready
+                 : joined.stage == "failed" ? display::Found::Unknown
+                                            : display::Found::Asking;
+    view.foundName = (joined.stage == "ready" ? joined.name : joined.model).c_str();
+    view.foundAddress = joined.address;
+  }
+
+  if (!active() || g_controls.info(millis())) return;
   const devices::ThermostatState *state = devices::thermostatState(g_target);
   cfg::Board *board = nullptr;
   const cfg::Channel *channel = cfg::findChannel(g_target, &board);
-  if (channel == nullptr || board == nullptr) return false;
+  if (channel == nullptr || board == nullptr) return;
 
   view.thermostat = true;
   view.name = channel->name.c_str();
@@ -195,7 +252,6 @@ bool fill(display::View &view) {
     view.on = g_order.power != 0;
   }
   view.failed = g_failedFor == g_target && static_cast<int32_t>(millis() - g_failedUntil) < 0;
-  return true;
 }
 
 }  // namespace panel
@@ -209,8 +265,9 @@ void reconfigure() {}
 bool active() { return false; }
 bool ownsButton(int8_t) { return false; }
 bool isButton(int8_t) { return false; }
-bool buttonsMuted() { return false; }
-bool fill(display::View &) { return false; }
+bool muted(int8_t) { return false; }
+uint32_t decideAfterMs(int8_t) { return 0; }
+void fill(display::View &) {}
 }  // namespace panel
 
 #endif

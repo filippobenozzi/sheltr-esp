@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 
+#include "pairing_screen.h"
 #include "panel_controls.h"
 #include "power_watch.h"
 #include "restart_chord.h"
@@ -28,12 +29,21 @@ struct Bench {
   float setpoint = 21.0f;
   int orders = 0;
   int turns = 0;
+  int pairs = 0;
+  int closes = 0;
+  std::string shown;  // le cifre del conto alla rovescia
+  int digit = -1;
   Controls::Order last;
 
   void run(uint32_t ms) {
     for (const uint32_t end = now + ms; now != end; now++) {
       controls.update(raw, on, setpoint, now);
       if (controls.takeTurn()) turns++;
+      if (controls.takePair()) pairs++;
+      if (controls.takeClose()) closes++;
+      const int left = controls.countdown(now);
+      if (left >= 0 && left != digit) shown += std::to_string(left) + " ";
+      digit = left;
       const Controls::Order order = controls.take();
       if (!order.ready) continue;
       orders++;
@@ -126,6 +136,106 @@ int main() {
     bench.tap(&Controls::Raw::power, 1500);
     bench.run(16000);
     check("la schermata si richiude da sola", !bench.controls.info(bench.now) && bench.on);
+  }
+  // Tenendo premuto il tasto centrale: conto da 10 a 0 e pairing Zigbee.
+  {
+    Bench bench;
+    bench.raw.pairing = true;
+    bench.raw.power = true;
+    bench.run(900);
+    const bool quiet = bench.shown.empty();
+    bench.run(10500);
+    const bool almost = bench.pairs == 0 && bench.shown == "10 9 8 7 6 5 4 3 2 1 0 ";
+    bench.run(300);
+    check("tasto centrale: conto da 10 a 0 e pairing", quiet && almost && bench.pairs == 1 && bench.controls.countdown(bench.now) == -1);
+    bench.raw.covered = true;  // il display mostra il pairing
+    bench.raw.pairing = false;
+    bench.run(30000);
+    bench.raw.power = false;
+    bench.run(200);
+    check("lasciandolo il pairing resta aperto e il termostato acceso",
+          bench.pairs == 1 && bench.closes == 0 && bench.orders == 0 && bench.on && !bench.controls.info(bench.now));
+    bench.tap(&Controls::Raw::plus, 2000);
+    bench.tap(&Controls::Raw::minus);
+    bench.raw.plus = bench.raw.minus = true;
+    bench.run(300);
+    bench.raw.plus = bench.raw.minus = false;
+    bench.run(4000);
+    check("sul pairing - e + non toccano il termostato nascosto", bench.orders == 0 && bench.turns == 0 && !bench.controls.pending());
+    bench.tap(&Controls::Raw::power);
+    check("un tocco al centro lo chiude soltanto", bench.closes == 1 && bench.orders == 0 && bench.on);
+    bench.raw.covered = false;
+    bench.raw.pairing = true;
+    bench.tap(&Controls::Raw::power);
+    check("poi torna a spegnere", bench.orders == 1 && !bench.on);
+  }
+  {
+    Bench bench;
+    bench.raw.pairing = true;
+    bench.tap(&Controls::Raw::power, 6000);
+    check("lasciato prima dello zero: rete e indirizzo, niente pairing",
+          bench.pairs == 0 && bench.orders == 0 && bench.on && bench.controls.info(bench.now) && bench.shown == "10 9 8 7 6 ");
+    bench.run(20000);
+    bench.tap(&Controls::Raw::power, 700);
+    check("una pressione normale non fa partire il conto", bench.orders == 1 && bench.shown == "10 9 8 7 6 ");
+    bench.raw.pairing = false;  // il coordinatore non c'e'
+    bench.tap(&Controls::Raw::power, 20000);
+    check("senza rete Zigbee si vede subito l'indirizzo", bench.pairs == 0 && bench.shown == "10 9 8 7 6 " && bench.orders == 1);
+  }
+  {
+    Bench bench;
+    bench.raw.covered = true;
+    bench.raw.power = true;
+    bench.run(20000);
+    bench.raw.power = false;
+    bench.run(200);
+    check("tenuto premuto sul pairing: chiude una volta, nessun conto", bench.closes == 1 && bench.pairs == 0 && bench.shown.empty());
+  }
+  {
+    Bench bench;
+    bench.now = 0xFFFFFFFFu - 5000;
+    bench.raw.pairing = true;
+    bench.raw.power = true;
+    bench.run(11700);
+    check("pairing a cavallo dell'azzeramento di millis()", bench.pairs == 1 && bench.shown == "10 9 8 7 6 5 4 3 2 1 0 ");
+  }
+  {
+    // Quanto resta a schermo il pairing.
+    using panel::PairingScreen;
+    PairingScreen screen;
+    uint32_t now = 1000;
+    screen.update(0, 0, now);
+    const bool before = !screen.visible();
+    screen.update(180, 0, now);
+    const bool open = screen.visible();
+    screen.update(0, 0, now += 180000);
+    screen.update(0, 0, now += 4000);
+    const bool nothing = screen.visible();
+    screen.update(0, 0, now += 1500);
+    check("pairing: si vede finche' e' aperto, poi poco se non c'e' niente", before && open && nothing && !screen.visible());
+
+    screen.update(180, 0, now += 1000);
+    screen.update(120, 5, now += 60000);
+    screen.update(0, 5, now += 120000);
+    screen.update(0, 5, now += 59000);
+    const bool still = screen.visible();
+    screen.update(0, 5, now += 1500);
+    check("con un dispositivo trovato resta il tempo di leggere", still && !screen.visible());
+
+    screen.update(1, 5, now += 1000);
+    screen.update(0, 5, now += 1000);
+    screen.update(0, 9, now += 50000);  // riconosciuto dopo la chiusura
+    screen.update(0, 9, now += 50000);
+    const bool longer = screen.visible();
+    screen.update(0, 9, now += 11000);
+    check("riconosciuto a rete chiusa: il tempo riparte", longer && !screen.visible());
+
+    screen.update(180, 0, now += 1000);
+    screen.dismiss();
+    screen.update(0, 0, now += 10);
+    check("chiuso col tasto non torna", !screen.visible());
+    screen.update(0, 77, now += 10);
+    check("ne' per una novita' arrivata dopo", !screen.visible());
   }
   {
     Bench bench;

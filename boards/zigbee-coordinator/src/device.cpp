@@ -36,6 +36,14 @@ bool controllerId(uint16_t deviceId) {
          deviceId == 0x0402 || (deviceId >= 0x0800 && deviceId <= 0x0830);
 }
 
+// Una presa e' accesa o spenta, anche quando dichiara la luminosita' come le IKEA e le Innr: non
+// deve comparire fra i dimmer. Quelle regolabili si presentano con un altro numero (0x010B).
+bool plugEndpoint(const Device &device, const Endpoint &endpoint) {
+  return endpoint.deviceId == 0x0009 || endpoint.deviceId == 0x0051 || endpoint.deviceId == 0x010A ||
+         (endpoint.profile == 0xC05E && endpoint.deviceId == 0x0010) || startsWith(device.model, "TS011F") ||
+         startsWith(device.model, "TS0121") || startsWith(device.model, "lumi.plug");
+}
+
 bool drivesOutput(const Device &device, const Endpoint &endpoint) {
   if (!endpoint.hasIn(CL_ONOFF) || inputByModel(device)) return false;
   return !(device.sleepy() && controllerId(endpoint.deviceId));
@@ -411,6 +419,7 @@ bool Device::heatingOnly() const {
 
 void classify(Device &device) {
   device.kind = Kind::Unknown;
+  device.plug = false;
   device.channels.clear();
   device.tuyaMap = nullptr;
   if (device.tuyaEndpoint() != 0) {
@@ -429,7 +438,8 @@ void classify(Device &device) {
     if (item.hasIn(CL_THERMOSTAT)) thermostats.push_back(item.id);
     if (drivesOutput(device, item)) {
       switches.push_back(item.id);
-      if (item.hasIn(CL_LEVEL)) dimmers.push_back(item.id);
+      if (plugEndpoint(device, item)) device.plug = true;
+      else if (item.hasIn(CL_LEVEL)) dimmers.push_back(item.id);
     }
     if (item.hasIn(CL_TEMPERATURE)) probes.push_back(item.id);
     if (sensesInput(device, item)) inputs.push_back(item.id);
@@ -458,12 +468,13 @@ void classify(Device &device) {
     device.channels = inputs;
   }
   if (device.channels.size() > limit) device.channels.resize(limit);
+  device.plug = device.plug && device.kind == Kind::Light;
 }
 
 std::string defaultName(const Device &device) {
   const char *label = "Dispositivo";
   switch (device.kind) {
-    case Kind::Light: label = device.channels.size() > 1 ? "Interruttore" : "Luce"; break;
+    case Kind::Light: label = device.plug ? "Presa" : device.channels.size() > 1 ? "Interruttore" : "Luce"; break;
     case Kind::Dimmer: label = "Dimmer"; break;
     case Kind::Shutter: label = "Tapparella"; break;
     case Kind::Thermostat: label = "Termostato"; break;

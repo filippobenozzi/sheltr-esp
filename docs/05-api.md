@@ -148,6 +148,7 @@ Solo su Cerebro Remote (`features.zigbee` in `/api/meta`), con il [token di sist
 | `POST /api/zigbee/pair` | `{"seconds": 180}` | apre la rete ai nuovi dispositivi (0 = chiude, massimo 600) |
 | `POST /api/zigbee/device` | `{"ieee": "00158d…", "name": "…", "address": 201, "scenario": 3}` | cambia nome, indirizzo o scenario; i campi assenti restano |
 | `POST /api/zigbee/retry` | `{"ieee": "00158d…"}` | ripete il riconoscimento |
+| `GET /api/zigbee` → `devices[].plug` | | `true` per una presa: `kind` è `light`, si comanda come un interruttore |
 | `POST /api/zigbee/remove` | `{"ieee": "00158d…"}` | toglie il dispositivo dalla rete, la sua scheda e i collegamenti alla scheda (display, azioni nelle sequenze); chiude il pairing |
 | `POST /api/zigbee/reset` | — | rifà la rete da zero |
 

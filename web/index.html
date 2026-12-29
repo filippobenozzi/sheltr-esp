@@ -162,7 +162,7 @@
   }
 
   /* ---------- riquadri ---------- */
-  section.panel { background: var(--layer); border: 1px solid var(--border); padding: 1rem; margin-top: 1rem; }
+  .panel { background: var(--layer); border: 1px solid var(--border); padding: 1rem; margin-top: 1rem; }
   section.panel > h2 { font-size: 1.25rem; font-weight: 400; margin-bottom: 1rem; }
   section.panel > h2 + .muted { margin-top: -0.625rem; }
   .section-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.16em; color: var(--text-muted); margin: 1.75rem 0 0.75rem; }
@@ -243,7 +243,7 @@
 
   /* ---------- moduli ---------- */
   .seg { display: flex; flex-wrap: wrap; }
-  .seg button { flex: 1 1 auto; font-weight: 400; letter-spacing: 0; }
+  .seg button { flex: 1 1 0; padding: 0 0.5rem; font-weight: 400; letter-spacing: 0; }
   .seg button + button { margin-left: -1px; }
   .seg button.active { font-weight: 600; }
   details > summary { cursor: pointer; padding: 0.5rem 0; color: var(--text-muted); font-size: 0.8125rem; }
@@ -260,6 +260,8 @@
     width: 100%; min-height: 2.5rem; font: inherit; padding: 0 0.75rem; border: 0; border-bottom: 1px solid var(--border-strong);
     background-color: var(--field); color: var(--text); border-radius: 0;
   }
+  /* 16px: con caratteri piu' piccoli l'iPhone ingrandisce la pagina appena si tocca un campo. */
+  input:where(:not([type="checkbox"], [type="range"])), input.mono, select, textarea { font-size: 16px; }
   textarea { padding: 0.625rem 0.75rem; }
   input:disabled { color: var(--text-muted); border-bottom-color: transparent; }
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -274,10 +276,68 @@
   @media (max-width: 41.98rem) { table { display: block; overflow-x: auto; } td input[type="text"] { min-width: 8rem; } }
   th, td { border-bottom: 1px solid var(--border); padding: 0.375rem 0.5rem; text-align: left; vertical-align: middle; }
   th { background: var(--accent); border: 0; font-weight: 600; }
-  td input:where(:not([type="checkbox"], [type="range"], [type="file"])), td select { min-height: 2rem; padding: 0 0.5rem; }
+  td input:where(:not([type="checkbox"], [type="range"], [type="file"])), td select { min-height: 2.25rem; padding: 0 0.5rem; }
+  /* I canali di una scheda: sul telefono nome e stanza su una riga, il resto sotto. */
+  @media (max-width: 41.98rem) {
+    .channels, .channels tbody { display: block; overflow: visible; }
+    .channels tr { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.375rem 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+    .channels tr:last-child { border-bottom: 0; }
+    .channels tr:first-child { display: none; }
+    .channels td { border: 0; padding: 0; }
+    .channels td input[type="text"] { min-width: 0; }
+    .channels .cell-tools { grid-column: 2 / -1; }
+  }
+  .channels { margin-top: 0.5rem; }
+  .cell-tools { white-space: nowrap; }
+  .cell-tools > div { display: flex; align-items: center; gap: 0.75rem; }
+  .cell-tools label { display: inline-flex; align-items: center; gap: 0.375rem; margin: 0; font-size: 0.8125rem; letter-spacing: 0; color: var(--text); }
 
-  .board { border: 1px solid var(--border); padding: 0.75rem; margin-bottom: 0.75rem; }
-  .board-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+  .board { border: 1px solid var(--border); padding: 0.75rem; margin-bottom: 0.5rem; }
+  .board-head { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
+  .board-head > :not(.addr) { min-width: 0; }
+  .board-title { flex: 1 1 auto; overflow-wrap: anywhere; }
+  .board-title small { display: flex; align-items: center; gap: 0.375rem; margin-top: 0.125rem; font-size: 0.8125rem; color: var(--text-muted); }
+  /* Schede e dispositivi: chiusi si leggono indirizzo, nome e tipo. */
+  details.board { padding: 0; }
+  details.board > summary { margin: 0; padding: 0.625rem 0.75rem; }
+  details.board > .board-body { border-top: 1px solid var(--border); padding: 0.75rem; }
+  .board-body > .row:last-child { margin-top: 0.75rem; }
+
+  /* L'indirizzo AlgoDomo, sempre nello stesso posto e con lo stesso aspetto. */
+  .addr { flex: 0 0 auto; min-width: 3.75rem; padding: 0.25rem 0.375rem; border: 1px solid var(--link); color: var(--link); text-align: center; font-size: 0.625rem; line-height: 1.2; letter-spacing: 0.02em; }
+  .addr b { display: block; font-family: var(--font-mono); font-size: 1.25rem; font-weight: 600; letter-spacing: 0; }
+  .addr.none { border-color: var(--border-strong); color: var(--text-muted); }
+
+  /* Sezioni e schede che si aprono: titolo, riassunto, freccia. */
+  .section > summary, .board > summary { display: flex; align-items: center; gap: 0.75rem; list-style: none; color: var(--text); font-size: inherit; }
+  .section > summary::-webkit-details-marker, .board > summary::-webkit-details-marker { display: none; }
+  .section > summary::after, .board > summary::after { content: ""; flex: 0 0 auto; width: 0.5rem; height: 0.5rem; margin: -0.25rem 0.25rem 0 auto; border: solid var(--text-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .section[open] > summary::after, .board[open] > summary::after { margin-top: 0.25rem; transform: rotate(225deg); }
+  @media (hover: hover) { .section > summary:hover, .board > summary:hover { background: var(--hover); } }
+  #view-config { max-width: 60rem; margin: 1rem auto 0; }
+  .section.panel { margin: 0; padding: 0; }
+  .section.panel ~ .section.panel { border-top: 0; }
+  .section > summary { min-height: 3.5rem; padding: 0.75rem 1rem; }
+  .section > summary h2 { flex: 0 1 auto; font-size: 1rem; font-weight: 600; }
+  .section-sum { flex: 0 0 auto; max-width: 60%; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; color: var(--text-muted); font-size: 0.8125rem; text-align: right; }
+  .section-sum > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .section[open] > summary .section-sum { visibility: hidden; }
+  .section > summary::after { margin-left: 0; }
+  .section-body { padding: 0.25rem 1rem 1.25rem; }
+  .section-body h3 { margin: 1.25rem 0 0.625rem; font-size: 0.875rem; }
+  .section-body > .muted:first-child { margin-top: 0; }
+  #onboard-group > h3:first-child { margin-top: 0.5rem; }
+
+  .subtabs { display: flex; margin-bottom: 1rem; border-bottom: 1px solid var(--border-bar); }
+  .subtabs button { flex: 0 1 auto; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--text-muted); font-weight: 400; letter-spacing: 0; }
+  .subtabs button.active { border-bottom-color: var(--link); background: transparent; color: var(--text); font-weight: 600; }
+  @media (max-width: 41.98rem) { .subtabs button { flex: 1 1 0; } }
+
+  .keys { margin: 0; }
+  .keys > div { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: 0.25rem 1rem; padding: 0.5rem 0; border-top: 1px solid var(--border); font-size: 0.8125rem; }
+  @media (max-width: 41.98rem) { .keys > div { grid-template-columns: 1fr; } }
+  .keys dt { font-weight: 600; }
+  .keys dd { margin: 0; color: var(--text-muted); }
   .muted { color: var(--text-muted); font-size: 0.8125rem; }
   .mono { font-family: var(--font-mono); font-size: 0.8125rem; }
   .kv { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: 0.375rem 0.75rem; }
@@ -314,7 +374,7 @@
   .cloud-card { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; border: 1px solid var(--border); padding: 0.75rem; margin-top: 0.75rem; }
   .zb-pair { border: 1px solid var(--link); padding: 0.75rem; margin: 0.75rem 0; }
   .zb-time { font-family: var(--font-mono); font-size: 1.5rem; }
-  .zb-meta { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-bottom: 0.625rem; }
+  .zb-meta { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-bottom: 0.75rem; }
   @media (min-width: 42rem) { .cloud-id { text-align: right; } }
   .cloud-code { font-size: 1.5rem; letter-spacing: 0.04em; margin-top: 0.125rem; }
 </style>
@@ -355,213 +415,276 @@
     <div id="control-body"></div>
   </div>
 
-  <!-- ------------------------------------------------------ configurazione -->
+  <!-- ------------------------------------------------------ configurazione:
+       una riga per sezione, con il riassunto accanto; si apre solo quello che serve -->
   <div id="view-config" class="hidden">
-    <section class="panel">
-      <h2>Generale</h2>
-      <div class="fields">
-        <div class="field"><label for="cfg-name">Nome impianto</label><input id="cfg-name" type="text" /></div>
-        <div class="field">
-          <label id="label-theme">Aspetto</label>
-          <div class="seg" id="cfg-theme" role="group" aria-labelledby="label-theme">
-            <button data-value="light">Chiaro</button>
-            <button data-value="dark">Scuro</button>
-            <button data-value="auto">Automatico</button>
+    <details class="panel section" id="panel-net">
+      <summary><h2>Rete</h2><span class="section-sum" id="sum-net"></span></summary>
+      <div class="section-body">
+        <div class="subtabs" id="net-tabs" role="group" aria-label="Rete">
+          <button data-value="wifi" class="active">WiFi</button>
+          <button data-value="ip">Indirizzo IP</button>
+        </div>
+        <!-- L'unico posto dove si sceglie il WiFi. Dall'hotspot, messa la password, e' gia' aperto. -->
+        <div id="net-wifi">
+          <div class="status-row">
+            <span class="chip"><span class="dot" id="wifi-dot"></span><span id="wifi-state">…</span></span>
+            <div class="row">
+              <button class="small" id="btn-wifi-change">Cambia rete</button>
+              <button class="small" id="btn-wifi-forget">Dimentica</button>
+            </div>
+          </div>
+          <div id="wifi-form" class="hidden">
+            <div id="wifi-networks" class="row" style="margin-bottom:0.75rem"></div>
+            <div class="fields">
+              <div class="field"><label for="wifi-ssid">Rete</label><input id="wifi-ssid" type="text" autocomplete="off" autocapitalize="none" /></div>
+              <div class="field"><label for="wifi-pass">Password</label><input id="wifi-pass" type="password" autocomplete="new-password" /></div>
+            </div>
+            <div class="row">
+              <button class="primary" id="btn-wifi-connect">Collega</button>
+              <button id="btn-wifi-scan">Cerca reti</button>
+            </div>
+          </div>
+          <p class="muted" id="wifi-hint" style="margin:0.5rem 0 0"></p>
+          <details>
+            <summary>Hotspot di configurazione</summary>
+            <div class="fields">
+              <div class="field"><label for="cfg-ap-ssid">Nome dell'hotspot</label><input id="cfg-ap-ssid" type="text" placeholder="Cerebro-XXXX" /></div>
+              <div class="field"><label for="cfg-ap-pass">Password dell'hotspot (almeno 8 caratteri)</label><input id="cfg-ap-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+            </div>
+            <div class="switch"><input id="cfg-ap-fallback" type="checkbox" /><label for="cfg-ap-fallback">Apri l'hotspot quando non c'è rete</label></div>
+            <p class="muted" style="margin:0">Le modifiche valgono dopo il riavvio.</p>
+          </details>
+        </div>
+        <div id="net-ip" class="hidden">
+          <div class="switch" id="row-eth-enabled"><input id="cfg-eth-enabled" type="checkbox" /><label for="cfg-eth-enabled">Usa la rete via cavo (Ethernet)</label></div>
+          <div class="switch"><input id="cfg-dhcp" type="checkbox" /><label for="cfg-dhcp">Indirizzo automatico (DHCP)</label></div>
+          <div class="fields" id="static-fields" style="margin-top:0.75rem">
+            <div class="field"><label for="cfg-ip">Indirizzo IP</label><input id="cfg-ip" type="text" placeholder="192.168.1.50" /></div>
+            <div class="field"><label for="cfg-gateway">Router (gateway)</label><input id="cfg-gateway" type="text" /></div>
+            <div class="field"><label for="cfg-subnet">Netmask</label><input id="cfg-subnet" type="text" placeholder="255.255.255.0" /></div>
+            <div class="field"><label for="cfg-dns1">DNS</label><input id="cfg-dns1" type="text" /></div>
+          </div>
+          <div class="fields" style="margin-top:0.75rem">
+            <div class="field"><label for="cfg-hostname">Nome in rete (<span class="mono" id="cfg-mdns">http://cerebro.local</span>)</label><input id="cfg-hostname" type="text" placeholder="cerebro" autocapitalize="none" /></div>
+          </div>
+          <p class="muted" style="margin:0">Le modifiche valgono dopo il riavvio.</p>
+        </div>
+      </div>
+    </details>
+
+    <details class="panel section" id="panel-general">
+      <summary><h2>Generale</h2><span class="section-sum" id="sum-general"></span></summary>
+      <div class="section-body">
+        <div class="fields">
+          <div class="field"><label for="cfg-name">Nome impianto</label><input id="cfg-name" type="text" /></div>
+          <div class="field">
+            <label id="label-theme">Aspetto</label>
+            <div class="seg" id="cfg-theme" role="group" aria-labelledby="label-theme">
+              <button data-value="light">Chiaro</button>
+              <button data-value="dark">Scuro</button>
+              <button data-value="auto">Automatico</button>
+            </div>
           </div>
         </div>
       </div>
-    </section>
+    </details>
 
-    <!-- L'unico posto dove si sceglie il WiFi. Dall'hotspot, messa la password, sta in cima ed è già aperto. -->
-    <section class="panel" id="panel-wifi">
-      <h2>WiFi</h2>
-      <div class="status-row">
-        <span class="chip"><span class="dot" id="wifi-dot"></span><span id="wifi-state">…</span></span>
-        <div class="row">
-          <button class="small" id="btn-wifi-change">Cambia rete</button>
-          <button class="small" id="btn-wifi-forget">Dimentica</button>
-        </div>
-      </div>
-      <div id="wifi-form" class="hidden">
-        <div id="wifi-networks" class="row" style="margin-bottom:0.75rem"></div>
-        <div class="fields">
-          <div class="field"><label for="wifi-ssid">Rete</label><input id="wifi-ssid" type="text" autocomplete="off" autocapitalize="none" /></div>
-          <div class="field"><label for="wifi-pass">Password</label><input id="wifi-pass" type="password" autocomplete="new-password" /></div>
-        </div>
-        <div class="row">
-          <button class="primary" id="btn-wifi-connect">Collega</button>
-          <button id="btn-wifi-scan">Cerca reti</button>
-        </div>
-      </div>
-      <p class="muted" id="wifi-hint" style="margin:0.5rem 0 0"></p>
-    </section>
-
-    <section class="panel" id="panel-cloud">
-      <h2>Portale Smart Domo Cerebro</h2>
-      <div class="status-row">
-        <div>
-          <span class="chip"><span class="dot" id="cloud-dot"></span><span id="cloud-state">…</span></span>
-          <div class="muted" id="cloud-state-hint" style="margin-top:0.375rem"></div>
-        </div>
-        <div class="cloud-id">
-          <div class="muted">Codice del gateway</div>
-          <div class="cloud-code mono" id="cloud-code">ESP-······</div>
-        </div>
-      </div>
-      <div class="field">
-        <label id="label-transport">Come si collega</label>
-        <div class="seg" id="cfg-cloud-transport" role="group" aria-labelledby="label-transport">
-          <button data-value="tcp" id="transport-own">WiFi</button>
-          <button data-value="usr">Modulo DR154</button>
-        </div>
-      </div>
-      <div class="field" id="cloud-portal-field">
-        <label for="cfg-cloud-host">Indirizzo del portale</label>
-        <input id="cfg-cloud-host" type="text" placeholder="cloud.miodominio.it" autocomplete="off" autocapitalize="none" spellcheck="false" />
-      </div>
-      <div id="cloud-usr-panel" class="hidden">
-        <ol class="steps">
-          <li id="usr-step-wiring"></li>
-          <li>Nel portale apri <strong>Dispositivi → Configura dispositivo → Modulo DR154 (via USB)</strong>: lo prepara da solo, una volta sola.</li>
-          <li>Premi Collega: nel portale il gateway compare con l'IMEI del modulo.</li>
-        </ol>
-        <details id="usr-pins">
-          <summary>Pin e velocità della seriale</summary>
-          <div class="fields">
-            <div class="field"><label for="cfg-usr-tx">GPIO TX</label><input id="cfg-usr-tx" type="number" min="-1" max="48" /></div>
-            <div class="field"><label for="cfg-usr-rx">GPIO RX</label><input id="cfg-usr-rx" type="number" min="-1" max="48" /></div>
-            <div class="field"><label for="cfg-usr-de">GPIO DE/RE (-1 = automatico)</label><input id="cfg-usr-de" type="number" min="-1" max="48" /></div>
-            <div class="field"><label for="cfg-usr-baud">Velocità (baud)</label><input id="cfg-usr-baud" type="number" min="1200" max="921600" /></div>
-          </div>
-        </details>
-      </div>
-      <div class="row" style="margin-top:0.75rem">
-        <button class="primary" id="btn-cloud-connect">Collega</button>
-        <button id="btn-cloud-disconnect">Scollega</button>
-      </div>
-    </section>
-
-    <section class="panel hidden" id="panel-power">
-      <h2>Alimentazione</h2>
-      <div class="status-row"><span class="chip"><span class="dot" id="power-dot"></span><span id="power-state">…</span></span></div>
-      <div class="switch"><input id="cfg-power-battery" type="checkbox" /><label for="cfg-power-battery">Batteria di riserva montata</label></div>
-      <div class="switch" id="row-power-notify"><input id="cfg-power-notify" type="checkbox" /><label for="cfg-power-notify">Avvisami quando manca la corrente e quando torna</label></div>
-    </section>
-
-    <section class="panel hidden" id="panel-display">
-      <h2>Display e tasti</h2>
-      <div class="field">
-        <label id="label-display">Il display mostra</label>
-        <div class="seg" id="cfg-display-mode" role="group" aria-labelledby="label-display">
-          <button data-value="info">Rete e indirizzo</button>
-          <button data-value="thermostat">Termostato</button>
-        </div>
-      </div>
-      <div id="display-thermostat" class="hidden">
-        <div class="field"><label id="label-display-pages">Termostati, uno per pagina</label><div id="cfg-display-pages" role="group" aria-labelledby="label-display-pages"></div></div>
-        <p class="muted" style="margin:0">Tasto sinistro <strong>−</strong>, destro <strong>+</strong>, centrale <strong>accende e spegne</strong>.<span id="display-turn"> Sinistro e destro insieme <strong>cambiano pagina</strong>.</span> Tenendo premuto quello centrale si rivede la rete.</p>
-      </div>
-      <p class="muted" style="margin:0.5rem 0 0">Tutti e tre i tasti premuti insieme per 10 secondi <strong>riavviano il gateway</strong>, con il conto alla rovescia sul display.</p>
-    </section>
-
-    <section class="panel hidden" id="panel-onboard">
-      <h2>Relè e sonda</h2>
-      <div class="field">
-        <label id="label-relay1">Relè 1<span id="address-relay1"></span></label>
-        <div class="seg" id="cfg-relay1" role="group" aria-labelledby="label-relay1">
-          <button data-value="off">Non usato</button>
-          <button data-value="switch">On / off</button>
-          <button data-value="thermostat">Termostato</button>
-        </div>
-      </div>
-      <div class="field">
-        <label id="label-relay2">Relè 2<span id="address-relay2"></span></label>
-        <div class="seg" id="cfg-relay2" role="group" aria-labelledby="label-relay2">
-          <button data-value="off">Non usato</button>
-          <button data-value="switch">On / off</button>
-          <button data-value="thermostat">Termostato</button>
-        </div>
-      </div>
-      <p class="muted" id="onboard-thermostat-hint" style="margin:0 0 0.75rem">Il termostato chiude il relè con la temperatura della sonda. Se la sonda non risponde il relè resta aperto.</p>
-      <div class="status-row"><span class="chip"><span class="dot" id="probe-dot"></span><span id="probe-state">…</span></span></div>
-      <div class="switch"><input id="cfg-probe" type="checkbox" /><label for="cfg-probe">Mostra la sonda fra i dispositivi<span id="address-probe"></span></label></div>
-      <details>
-        <summary>Avanzate</summary>
-        <div class="fields">
-          <div class="field"><label for="cfg-probe-offset">Correzione della sonda (°C)</label><input id="cfg-probe-offset" type="number" min="-10" max="10" step="0.1" /></div>
-          <div class="field"><label for="cfg-differential">Differenziale (°C)</label><input id="cfg-differential" type="number" min="0.1" max="3" step="0.1" /></div>
-        </div>
-        <p class="muted" style="margin:0">Differenziale: di quanto la temperatura deve scostarsi da quella scelta prima che il relè si riaccenda.</p>
-      </details>
-    </section>
-
-    <section class="panel hidden" id="panel-zigbee">
-      <h2>Dispositivi Zigbee</h2>
-      <div class="cloud-card">
-        <div>
-          <span class="chip"><span class="dot" id="zb-dot"></span><span id="zb-state">…</span></span>
-          <div class="muted" id="zb-hint" style="margin-top:0.35rem"></div>
-        </div>
-        <button class="primary" id="btn-zb-pair">+ Aggiungi dispositivo</button>
-      </div>
-      <div id="zb-pairing" class="zb-pair hidden">
-        <div class="row" style="justify-content:space-between">
+    <details class="panel section" id="panel-cloud">
+      <summary><h2>Portale Smart Domo Cerebro</h2><span class="section-sum" id="sum-cloud"></span></summary>
+      <div class="section-body">
+        <div class="status-row">
           <div>
-            <strong>In ascolto di nuovi dispositivi</strong>
-            <div class="muted" id="zb-joined"></div>
+            <span class="chip"><span class="dot" id="cloud-dot"></span><span id="cloud-state">…</span></span>
+            <div class="muted" id="cloud-state-hint" style="margin-top:0.375rem"></div>
           </div>
-          <span class="zb-time" id="zb-time">0:00</span>
-        </div>
-        <p class="muted" style="margin:0.4rem 0">Metti il dispositivo in abbinamento: di solito si tiene premuto il suo pulsante per 5–10 secondi, finché la spia lampeggia. Tienilo vicino alla centralina finché non compare qui sotto.</p>
-        <button class="small" id="btn-zb-stop">Interrompi</button>
-      </div>
-      <div id="zb-devices" style="margin-top:0.75rem"></div>
-    </section>
-
-    <section class="panel">
-      <h2>Schede</h2>
-      <div id="boards"></div>
-      <button id="btn-add-board">+ Aggiungi scheda</button>
-    </section>
-
-    <section class="panel">
-      <h2>Ingressi</h2>
-      <div id="inputs-list"></div>
-      <p class="muted hidden" id="notify-hint" style="margin-bottom:0">Per ricevere gli avvisi collega il portale, oppure imposta l'email in Sistema.</p>
-    </section>
-
-    <section class="panel">
-      <h2>Sequenze</h2>
-      <div id="sequences"></div>
-      <button id="btn-add-sequence">+ Nuova sequenza</button>
-    </section>
-
-    <section class="panel">
-      <h2>Colori stanze</h2>
-      <div id="room-colors"></div>
-    </section>
-
-    <section class="panel">
-      <h2>Home Assistant (MQTT)</h2>
-      <div class="switch"><input id="cfg-mqtt-enabled" type="checkbox" /><label for="cfg-mqtt-enabled">Collega a un broker MQTT della rete locale</label></div>
-      <div id="mqtt-fields" class="hidden">
-        <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-mqtt-host">Broker</label><input id="cfg-mqtt-host" type="text" placeholder="192.168.1.10" autocapitalize="none" /></div>
-          <div class="field"><label for="cfg-mqtt-user">Utente</label><input id="cfg-mqtt-user" type="text" autocomplete="off" autocapitalize="none" /></div>
-          <div class="field"><label for="cfg-mqtt-pass">Password</label><input id="cfg-mqtt-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
-        </div>
-        <details>
-          <summary>Avanzate</summary>
-          <div class="fields">
-            <div class="field"><label for="cfg-mqtt-port">Porta</label><input id="cfg-mqtt-port" type="number" min="1" max="65535" /></div>
-            <div class="field"><label for="cfg-mqtt-base">Topic di base</label><input id="cfg-mqtt-base" type="text" placeholder="cerebro" /></div>
-            <div class="field"><label for="cfg-mqtt-prefix">Prefisso discovery</label><input id="cfg-mqtt-prefix" type="text" placeholder="homeassistant" /></div>
-            <div class="field"><label for="cfg-mqtt-interval">Invio stati ogni (s)</label><input id="cfg-mqtt-interval" type="number" min="5" max="3600" /></div>
+          <div class="cloud-id">
+            <div class="muted">Codice del gateway</div>
+            <div class="cloud-code mono" id="cloud-code">ESP-······</div>
           </div>
-          <div class="switch"><input id="cfg-mqtt-discovery" type="checkbox" /><label for="cfg-mqtt-discovery">Crea da sé i dispositivi in Home Assistant (discovery)</label></div>
-        </details>
+        </div>
+        <div class="field">
+          <label id="label-transport">Come si collega</label>
+          <div class="seg" id="cfg-cloud-transport" role="group" aria-labelledby="label-transport">
+            <button data-value="tcp" id="transport-own">WiFi</button>
+            <button data-value="usr">Modulo DR154</button>
+          </div>
+        </div>
+        <div class="field" id="cloud-portal-field">
+          <label for="cfg-cloud-host">Indirizzo del portale</label>
+          <input id="cfg-cloud-host" type="text" placeholder="cloud.miodominio.it" autocomplete="off" autocapitalize="none" spellcheck="false" />
+        </div>
+        <div id="cloud-usr-panel" class="hidden">
+          <ol class="steps">
+            <li id="usr-step-wiring"></li>
+            <li>Nel portale apri <strong>Dispositivi → Configura dispositivo → Modulo DR154 (via USB)</strong>: lo prepara da solo, una volta sola.</li>
+            <li>Premi Collega: nel portale il gateway compare con l'IMEI del modulo.</li>
+          </ol>
+          <details id="usr-pins">
+            <summary>Pin e velocità della seriale</summary>
+            <div class="fields">
+              <div class="field"><label for="cfg-usr-tx">GPIO TX</label><input id="cfg-usr-tx" type="number" min="-1" max="48" /></div>
+              <div class="field"><label for="cfg-usr-rx">GPIO RX</label><input id="cfg-usr-rx" type="number" min="-1" max="48" /></div>
+              <div class="field"><label for="cfg-usr-de">GPIO DE/RE (-1 = automatico)</label><input id="cfg-usr-de" type="number" min="-1" max="48" /></div>
+              <div class="field"><label for="cfg-usr-baud">Velocità (baud)</label><input id="cfg-usr-baud" type="number" min="1200" max="921600" /></div>
+            </div>
+          </details>
+        </div>
+        <div class="row" style="margin-top:0.75rem">
+          <button class="primary" id="btn-cloud-connect">Collega</button>
+          <button id="btn-cloud-disconnect">Scollega</button>
+        </div>
       </div>
-    </section>
+    </details>
+
+    <details class="panel section hidden" id="panel-power">
+      <summary><h2>Alimentazione</h2><span class="section-sum" id="sum-power"></span></summary>
+      <div class="section-body">
+        <div class="status-row"><span class="chip"><span class="dot" id="power-dot"></span><span id="power-state">…</span></span></div>
+        <div class="switch"><input id="cfg-power-battery" type="checkbox" /><label for="cfg-power-battery">Batteria di riserva montata</label></div>
+        <div class="switch" id="row-power-notify"><input id="cfg-power-notify" type="checkbox" /><label for="cfg-power-notify">Avvisami quando manca la corrente e quando torna</label></div>
+      </div>
+    </details>
+
+    <details class="panel section hidden" id="panel-zigbee">
+      <summary><h2>Dispositivi Zigbee</h2><span class="section-sum" id="sum-zigbee"></span></summary>
+      <div class="section-body">
+        <div class="cloud-card">
+          <div>
+            <span class="chip"><span class="dot" id="zb-dot"></span><span id="zb-state">…</span></span>
+            <div class="muted" id="zb-hint" style="margin-top:0.35rem"></div>
+          </div>
+          <button class="primary" id="btn-zb-pair">+ Aggiungi dispositivo</button>
+        </div>
+        <div id="zb-pairing" class="zb-pair hidden">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>In ascolto di nuovi dispositivi</strong>
+              <div class="muted" id="zb-joined"></div>
+            </div>
+            <span class="zb-time" id="zb-time">0:00</span>
+          </div>
+          <p class="muted" style="margin:0.4rem 0">Metti il dispositivo in abbinamento: di solito si tiene premuto il suo pulsante per 5–10 secondi, finché la spia lampeggia. Tienilo vicino alla centralina finché non compare qui sotto.</p>
+          <button class="small" id="btn-zb-stop">Interrompi</button>
+        </div>
+        <div id="zb-devices" style="margin-top:0.75rem"></div>
+      </div>
+    </details>
+
+    <details class="panel section" id="panel-boards">
+      <summary><h2>Schede</h2><span class="section-sum" id="sum-boards"></span></summary>
+      <div class="section-body">
+        <p class="muted" id="boards-hint">Il numero nel riquadro è l'<strong>indirizzo AlgoDomo</strong>, quello con cui la scheda si riconosce sul bus e nel portale Smart Domo Cerebro.</p>
+        <div id="onboard-group">
+          <h3>Relè e sonda a bordo</h3>
+          <div class="board" id="box-relay1">
+            <div class="board-head"><span class="addr hidden" id="address-relay1"></span><strong id="label-relay1">Relè 1</strong></div>
+            <div class="seg" id="cfg-relay1" role="group" aria-labelledby="label-relay1">
+              <button data-value="off">Non usato</button>
+              <button data-value="switch">On / off</button>
+              <button data-value="thermostat">Termostato</button>
+            </div>
+            <div id="board-relay1"></div>
+          </div>
+          <div class="board" id="box-relay2">
+            <div class="board-head"><span class="addr hidden" id="address-relay2"></span><strong id="label-relay2">Relè 2</strong></div>
+            <div class="seg" id="cfg-relay2" role="group" aria-labelledby="label-relay2">
+              <button data-value="off">Non usato</button>
+              <button data-value="switch">On / off</button>
+              <button data-value="thermostat">Termostato</button>
+            </div>
+            <div id="board-relay2"></div>
+          </div>
+          <p class="muted" id="onboard-thermostat-hint" style="margin:0 0 0.75rem">Il termostato chiude il relè con la temperatura della sonda. Se la sonda non risponde il relè resta aperto.</p>
+          <div class="board" id="box-probe">
+            <div class="board-head"><span class="addr hidden" id="address-probe"></span><strong>Sonda</strong><span class="spacer"></span><span class="chip"><span class="dot" id="probe-dot"></span><span id="probe-state">…</span></span></div>
+            <div class="switch"><input id="cfg-probe" type="checkbox" /><label for="cfg-probe">Mostrala fra i dispositivi</label></div>
+            <div id="board-probe"></div>
+            <details>
+              <summary>Regolazioni</summary>
+              <div class="fields">
+                <div class="field"><label for="cfg-probe-offset">Correzione della sonda (°C)</label><input id="cfg-probe-offset" type="number" min="-10" max="10" step="0.1" /></div>
+                <div class="field"><label for="cfg-differential">Differenziale (°C)</label><input id="cfg-differential" type="number" min="0.1" max="3" step="0.1" /></div>
+              </div>
+              <p class="muted" style="margin:0">Differenziale: di quanto la temperatura deve scostarsi da quella scelta prima che il relè si riaccenda.</p>
+            </details>
+          </div>
+          <h3>Schede sul bus e Zigbee</h3>
+        </div>
+        <div id="boards"></div>
+        <button id="btn-add-board">+ Aggiungi scheda</button>
+      </div>
+    </details>
+
+    <details class="panel section" id="panel-display">
+      <summary><h2><span id="title-display">Display e tasti</span></h2><span class="section-sum" id="sum-display"></span></summary>
+      <div class="section-body">
+        <div id="display-part">
+          <div class="field">
+            <label id="label-display">Il display mostra</label>
+            <div class="seg" id="cfg-display-mode" role="group" aria-labelledby="label-display">
+              <button data-value="info">Rete e indirizzo</button>
+              <button data-value="thermostat">Termostato</button>
+            </div>
+          </div>
+          <div id="display-thermostat" class="hidden">
+            <div class="field"><label id="label-display-pages">Termostati, uno per pagina</label><div id="cfg-display-pages" role="group" aria-labelledby="label-display-pages"></div></div>
+          </div>
+          <h3>Cosa fanno i tre tasti</h3>
+          <dl class="keys">
+            <div class="key-thermostat"><dt>Sinistro e destro</dt><dd>Abbassano e alzano la temperatura</dd></div>
+            <div class="key-thermostat"><dt>Centrale</dt><dd>Accende e spegne</dd></div>
+            <div id="display-turn"><dt>Sinistro e destro insieme</dt><dd>Cambiano pagina</dd></div>
+            <div class="key-inputs"><dt>Un tocco</dt><dd>Avvia la sequenza scelta qui sotto, in Ingressi</dd></div>
+            <div><dt>Centrale, tenuto premuto</dt><dd>Conto da 10 a 0 e pairing Zigbee: il display mostra il dispositivo trovato e il suo indirizzo. Lasciandolo prima si vedono rete e IP</dd></div>
+            <div><dt>Tutti e tre, per 10 secondi</dt><dd>Riavviano il gateway</dd></div>
+          </dl>
+          <p style="margin:0.75rem 0 0"><a id="guide-link" target="_blank" rel="noopener">Guida del display (PDF)</a></p>
+          <h3>Ingressi</h3>
+        </div>
+        <div id="inputs-list"></div>
+        <p class="muted hidden" id="notify-hint" style="margin-bottom:0">Per ricevere gli avvisi collega il portale, oppure imposta l'email in Sistema.</p>
+      </div>
+    </details>
+
+    <details class="panel section" id="panel-sequences">
+      <summary><h2>Sequenze</h2><span class="section-sum" id="sum-sequences"></span></summary>
+      <div class="section-body">
+        <div id="sequences"></div>
+        <button id="btn-add-sequence">+ Nuova sequenza</button>
+      </div>
+    </details>
+
+    <details class="panel section" id="panel-colors">
+      <summary><h2>Colori stanze</h2><span class="section-sum" id="sum-colors"></span></summary>
+      <div class="section-body">
+        <div id="room-colors"></div>
+      </div>
+    </details>
+
+    <details class="panel section" id="panel-mqtt">
+      <summary><h2>Home Assistant</h2><span class="section-sum" id="sum-mqtt"></span></summary>
+      <div class="section-body">
+        <div class="switch"><input id="cfg-mqtt-enabled" type="checkbox" /><label for="cfg-mqtt-enabled">Collega a un broker MQTT della rete locale</label></div>
+        <div id="mqtt-fields" class="hidden">
+          <div class="fields" style="margin-top:0.75rem">
+            <div class="field"><label for="cfg-mqtt-host">Broker</label><input id="cfg-mqtt-host" type="text" placeholder="192.168.1.10" autocapitalize="none" /></div>
+            <div class="field"><label for="cfg-mqtt-user">Utente</label><input id="cfg-mqtt-user" type="text" autocomplete="off" autocapitalize="none" /></div>
+            <div class="field"><label for="cfg-mqtt-pass">Password</label><input id="cfg-mqtt-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
+          </div>
+          <details>
+            <summary>Avanzate</summary>
+            <div class="fields">
+              <div class="field"><label for="cfg-mqtt-port">Porta</label><input id="cfg-mqtt-port" type="number" min="1" max="65535" /></div>
+              <div class="field"><label for="cfg-mqtt-base">Topic di base</label><input id="cfg-mqtt-base" type="text" placeholder="cerebro" /></div>
+              <div class="field"><label for="cfg-mqtt-prefix">Prefisso discovery</label><input id="cfg-mqtt-prefix" type="text" placeholder="homeassistant" /></div>
+              <div class="field"><label for="cfg-mqtt-interval">Invio stati ogni (s)</label><input id="cfg-mqtt-interval" type="number" min="5" max="3600" /></div>
+            </div>
+            <div class="switch"><input id="cfg-mqtt-discovery" type="checkbox" /><label for="cfg-mqtt-discovery">Crea da sé i dispositivi in Home Assistant (discovery)</label></div>
+          </details>
+        </div>
+      </div>
+    </details>
   </div>
 
   <!-- ----------------------------------- password di Configurazione e Sistema -->
@@ -645,25 +768,6 @@
             <div class="field"><label for="cfg-ntp-tz">Fuso orario (POSIX TZ)</label><input id="cfg-ntp-tz" type="text" autocapitalize="none" /></div>
           </div>
         </details>
-      </section>
-
-      <section class="panel">
-        <h2>Rete</h2>
-        <div class="switch" id="row-eth-enabled"><input id="cfg-eth-enabled" type="checkbox" /><label for="cfg-eth-enabled">Usa la rete via cavo (Ethernet)</label></div>
-        <div class="switch"><input id="cfg-dhcp" type="checkbox" /><label for="cfg-dhcp">Indirizzo automatico (DHCP)</label></div>
-        <div class="fields" id="static-fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-ip">Indirizzo IP</label><input id="cfg-ip" type="text" placeholder="192.168.1.50" /></div>
-          <div class="field"><label for="cfg-gateway">Router (gateway)</label><input id="cfg-gateway" type="text" /></div>
-          <div class="field"><label for="cfg-subnet">Netmask</label><input id="cfg-subnet" type="text" placeholder="255.255.255.0" /></div>
-          <div class="field"><label for="cfg-dns1">DNS</label><input id="cfg-dns1" type="text" /></div>
-        </div>
-        <div class="fields" style="margin-top:0.75rem">
-          <div class="field"><label for="cfg-hostname">Nome in rete (<span class="mono" id="cfg-mdns">http://cerebro.local</span>)</label><input id="cfg-hostname" type="text" placeholder="cerebro" autocapitalize="none" /></div>
-          <div class="field"><label for="cfg-ap-ssid">Nome dell'hotspot di configurazione</label><input id="cfg-ap-ssid" type="text" placeholder="Cerebro-XXXX" /></div>
-          <div class="field"><label for="cfg-ap-pass">Password dell'hotspot (almeno 8 caratteri)</label><input id="cfg-ap-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
-        </div>
-        <div class="switch"><input id="cfg-ap-fallback" type="checkbox" /><label for="cfg-ap-fallback">Apri l'hotspot quando non c'è rete</label></div>
-        <p class="muted" style="margin-bottom:0">Le modifiche di rete valgono dopo il riavvio.</p>
       </section>
 
       <section class="panel">
@@ -884,10 +988,12 @@
     systemToken: localStorage.getItem("sheltr_system") || "",
     zigbee: null,
     zigbeeEdits: new Map(),  // ieee -> valori modificati e non ancora salvati
+    zigbeeSeen: new Set(),  // già disegnati: uno non riconosciuto si apre da solo una volta sola
     zigbeePairEndsAt: 0,
     saved: "",  // configurazione come sul gateway: diversa da quella a schermo = da salvare
     cloud: null,
     wifiOpen: false,
+    openBoards: new Set(),  // schede e dispositivi aperti: restano aperti quando si ridisegna
     afterUnlock: null,  // quello che si stava facendo quando e' servita la password
   };
 
@@ -942,6 +1048,34 @@
     node.className = "toast show" + (isError ? " error" : "");
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => { node.className = "toast"; }, isError ? 6000 : 2600);
+  }
+
+  // L'indirizzo AlgoDomo: lo stesso riquadro per schede, dispositivi Zigbee, relè e sonda.
+  function showAddress(node, value, caption = "indirizzo") {
+    node.innerHTML = "";
+    node.className = "addr" + (value ? "" : " none");
+    node.append(caption, el("b", null, value ? String(value) : "—"));
+    return node;
+  }
+
+  // Una scheda o un dispositivo: chiuso mostra indirizzo, nome e tipo, aperto tutto il resto.
+  function foldingBoard(key, badge, name, details, dot) {
+    const box = document.createElement("details");
+    box.className = "board";
+    box.open = state.openBoards.has(key);
+    box.addEventListener("toggle", () => { box.open ? state.openBoards.add(key) : state.openBoards.delete(key); });
+    const head = el("summary", "board-head");
+    const title = el("div", "board-title");
+    const label = el("strong", null, name);
+    const sub = el("small");
+    if (dot) sub.appendChild(el("span", "dot " + dot));
+    sub.appendChild(el("span", null, details));
+    title.append(label, sub);
+    if (badge) head.appendChild(badge);
+    head.appendChild(title);
+    const body = el("div", "board-body");
+    box.append(head, body);
+    return { box, body, label };
   }
 
   // Scelta fra poche voci, sempre tutte visibili.
@@ -1010,7 +1144,10 @@
     if (!state.config) loadConfig().catch((error) => toast(error.message, true));
     if (view === "config") {
       loadCloudStatus().catch(() => {});
-      if (needsWifi() && !$("wifi-networks").childElementCount) scanWifi();
+      if (needsWifi()) {
+        $("panel-net").open = true;
+        if (!$("wifi-networks").childElementCount) scanWifi();
+      }
     } else loadSystem().catch(() => {});
     loadZigbee().catch(() => {});
   }
@@ -1147,9 +1284,39 @@
     $("btn-wifi-change").classList.toggle("hidden", open);
     $("btn-wifi-change").textContent = saved ? "Cambia rete" : "Scegli la rete";
     $("btn-wifi-forget").classList.toggle("hidden", !saved || open);
-    // Appena acceso, dall'hotspot, il WiFi è la prima cosa da fare.
-    const panel = $("panel-wifi");
-    if (setup && panel.previousElementSibling) panel.parentNode.prepend(panel);
+    renderSummaries();
+  }
+
+  // Accanto al titolo di ogni sezione, com'è messa: si capisce senza aprirla.
+  function renderSummaries() {
+    const show = (id, text, dot) => {
+      const node = $(id);
+      node.innerHTML = "";
+      if (dot !== undefined) node.appendChild(el("span", "dot " + dot));
+      node.appendChild(el("span", null, text));
+    };
+    const count = (list, one, many, none) => !list.length ? none : list.length === 1 ? "1 " + one : list.length + " " + many;
+    const config = state.config || {};
+    const network = (state.meta && state.meta.network) || {};
+    show("sum-net", network.interface === "wifi" ? network.ssid + " · " + network.ip
+      : network.interface === "ethernet" ? "Cavo · " + network.ip
+      : network.interface === "hotspot" ? "Scegli il WiFi" : "Non collegato",
+      network.interface === "wifi" || network.interface === "ethernet" ? "on" : "warn");
+    show("sum-general", (config.device && config.device.name) || "");
+    show("sum-cloud", $("cloud-state").textContent, $("cloud-dot").className.replace("dot", "").trim());
+    const power = powerState();
+    if (power) show("sum-power", power.short === "Rete" ? "Rete elettrica" : power.short, power.cls);
+    const zigbee = state.zigbee || {};
+    show("sum-zigbee", zigbee.state === "ready" ? count(zigbee.devices || [], "dispositivo", "dispositivi", "Nessun dispositivo") : $("zb-state").textContent,
+      $("zb-dot").className.replace("dot", "").trim());
+    show("sum-boards", count(config.boards || [], "scheda", "schede", "Nessuna scheda"));
+    const inputs = (config.inputs || []).filter((item) => item.enabled && !(item.gpio < 0 && hasFeature("fixedPins")));
+    show("sum-display", hasFeature("display") ? segValue("cfg-display-mode") === "thermostat"
+      ? count(displayPages(), "termostato", "termostati", "Termostato") : "Rete e indirizzo"
+      : count(inputs, "ingresso in uso", "ingressi in uso", "Nessun ingresso in uso"));
+    show("sum-sequences", count(config.sequences || [], "sequenza", "sequenze", "Nessuna"));
+    show("sum-colors", count((state.status && state.status.rooms) || [], "stanza", "stanze", "Nessuna stanza"));
+    show("sum-mqtt", config.mqtt && config.mqtt.enabled ? config.mqtt.host || "Manca il broker" : "Non collegato");
   }
 
   // Le sezioni che non riguardano questa scheda non si mostrano. Senza `features`
@@ -1165,7 +1332,7 @@
     const hardware = (state.meta && state.meta.hardware) || {};
     const valid = typeof hardware.temperature === "number";
     $("probe-dot").className = "dot " + (valid ? "on" : "off");
-    $("probe-state").textContent = valid ? "Sonda: " + hardware.temperature.toFixed(1).replace(".", ",") + " °C" : "Sonda non collegata";
+    $("probe-state").textContent = valid ? hardware.temperature.toFixed(1).replace(".", ",") + " °C" : "Non collegata";
   }
 
   function renderFeatures() {
@@ -1176,8 +1343,9 @@
     show("panel-zigbee", hasFeature("zigbee"));
     show("panel-zigbee-system", hasFeature("zigbee"));
     show("panel-power", Boolean(meta.power));
-    show("panel-display", hasFeature("display"));
-    show("panel-onboard", hasFeature("relays"));
+    show("display-part", hasFeature("display"));
+    $("title-display").textContent = hasFeature("display") ? "Display e tasti" : "Ingressi";
+    show("onboard-group", hasFeature("relays"));
     renderProbe();
     show("panel-inputs-pins", !fixed);
     show("rtc-setup", !fixed);
@@ -1738,8 +1906,11 @@
       if (sequence.busTrigger) {
         details.push("bus AA" + String(sequence.busTrigger).padStart(2, "0"));
       }
-      title.appendChild(el("div", "muted", details.join(" · ")));
+      title.className = "board-title";
+      title.appendChild(el("small", null, details.join(" · ")));
       head.appendChild(title);
+      head.style.flexWrap = "wrap";
+      head.style.marginBottom = "0";
 
       const actions = el("div", "row");
       const run = el("button", "small", "Esegui");
@@ -2036,42 +2207,41 @@
   function renderBoards() {
     const container = $("boards");
     container.innerHTML = "";
+    for (const key of Object.keys(ONBOARD_NAMES)) $("board-" + key).innerHTML = "";
     const boards = (state.config && state.config.boards) || [];
-    if (!boards.length) {
-      container.appendChild(el("p", "muted", "Nessuna scheda configurata: premi «Aggiungi scheda» per iniziare."));
-      return;
-    }
     boards.forEach((board, index) => {
-      const box = el("div", "board");
-      const head = el("div", "board-head");
-      head.appendChild(el("strong", null, board.name || board.id));
-      if (board.onboard) {
-        head.appendChild(el("span", "chip", ONBOARD_NAMES[board.onboard] + (board.onboard === "probe" ? "" : " · " + (board.kind === "thermostat" ? "termostato" : "on / off")) + " · indirizzo " + board.address));
-      } else if (board.zigbee) {
-        head.appendChild(el("span", "chip", "Zigbee · " + (isProbeBoard(board) ? "Sonda" : BOARD_KINDS[board.kind] || board.kind) + " · indirizzo " + board.address));
-      } else {
-        const remove = el("button", "small danger", "Elimina");
-        remove.addEventListener("click", () => { boards.splice(index, 1); renderBoards(); });
-        head.appendChild(remove);
-      }
-      box.appendChild(head);
+      if (board.onboard) renderOnboardBoard(board);
+      else container.appendChild(boardBox(board, () => { boards.splice(index, 1); renderBoards(); }));
+    });
+    if (!container.childElementCount) {
+      container.appendChild(el("p", "muted", "Nessuna scheda: premi «Aggiungi scheda» per iniziare."));
+    }
+    renderDisplayChoice();
+    renderOnboardAddresses();
+    renderSummaries();
+  }
 
-      // Nome, indirizzo e rimozione di un dispositivo Zigbee stanno nel suo pannello; relè e
-      // sonda a bordo si tolgono da "Relè e sonda".
-      const fields = el("div", "fields");
-      if (!board.zigbee) fields.appendChild(textField("Nome", board.name, (value) => { board.name = value; }));
-      if (!board.zigbee && !board.onboard) {
+  function boardBox(board, onRemove) {
+    const badge = showAddress(el("span"), board.address);
+    const channels = (board.channels || []).length;
+    const { box, body, label } = foldingBoard(board.id, badge, board.name || board.id,
+      (isProbeBoard(board) ? "Sonda" : isPlugBoard(board) ? "Presa" : BOARD_KINDS[board.kind] || board.kind) +
+      (channels > 1 ? " · " + channels + " canali" : "") + (board.zigbee ? " · Zigbee" : ""));
+
+    // Nome, indirizzo e rimozione di un dispositivo Zigbee stanno nella sua sezione.
+    const fields = el("div", "fields");
+    if (!board.zigbee) {
+      fields.appendChild(textField("Nome", board.name, (value) => { board.name = value; label.textContent = value || board.id; }));
+      fields.appendChild(numberField("Indirizzo AlgoDomo", board.address, 0, 254, (value) => { board.address = value; showAddress(badge, value); }));
       fields.appendChild(selectField("Tipo",
         [["Luci", "light"], ["Tapparelle", "shutter"], ["Dimmer", "dimmer"], ["Termostato", "thermostat"]],
         board.kind, (value) => {
           board.kind = value;
-          const max = value === "light" ? 8 : value === "shutter" ? 4 : 1;
           board.channelStart = 1;
-          board.channelEnd = max;
+          board.channelEnd = value === "light" ? 8 : value === "shutter" ? 4 : 1;
           board.channels = buildChannels(board);
           renderBoards();
         }));
-      fields.appendChild(numberField("Indirizzo", board.address, 0, 254, (value) => { board.address = value; }));
       const max = board.kind === "light" ? 8 : board.kind === "shutter" ? 4 : 1;
       if (max > 1) {
         fields.appendChild(numberField("Dal canale", board.channelStart, 1, max, (value) => {
@@ -2081,79 +2251,105 @@
           board.channelEnd = value; board.channels = buildChannels(board); renderBoards();
         }));
       }
-      }
-      if (board.kind === "thermostat" && !isProbeBoard(board)) addThermostatFields(fields, board);
-      box.appendChild(fields);
+    }
+    if (board.kind === "thermostat" && !isProbeBoard(board)) addThermostatFields(fields, board);
+    if (fields.childElementCount) body.appendChild(fields);
+    body.appendChild(channelTable(board));
+    if (!board.zigbee) {
+      const row = el("div", "row");
+      const remove = el("button", "small danger", "Elimina scheda");
+      remove.addEventListener("click", onRemove);
+      row.appendChild(remove);
+      body.appendChild(row);
+    }
+    return box;
+  }
 
-      const table = document.createElement("table");
-      const header = document.createElement("tr");
-      for (const label of ["CH", "Nome", "Stanza", "Preferito", "Avvisami", "Profilo"]) header.appendChild(el("th", null, label));
-      table.appendChild(header);
-      for (const channel of board.channels || []) {
-        const row = document.createElement("tr");
-        row.appendChild(el("td", "mono", String(channel.channel)));
-        row.appendChild(inputCell(channel.name, (value) => { channel.name = value; }));
-        row.appendChild(inputCell(channel.room, (value) => { channel.room = value; }));
+  // Nome, stanza e preferito dei canali di una scheda.
+  function channelTable(board) {
+    const table = el("table", "channels");
+    const header = document.createElement("tr");
+    for (const label of ["CH", "Nome", "Stanza", ""]) header.appendChild(el("th", null, label));
+    table.appendChild(header);
+    for (const channel of board.channels || []) {
+      const row = document.createElement("tr");
+      row.appendChild(el("td", "mono", String(channel.channel)));
+      row.appendChild(inputCell(channel.name, (value) => { channel.name = value; }, "Nome"));
+      row.appendChild(inputCell(channel.room, (value) => { channel.room = value; }, "Stanza"));
 
-        const favoriteCell = document.createElement("td");
-        const star = iconButton("star", "ghost", "icon-star" + (channel.favorite ? " active" : ""), "Preferito");
-        star.addEventListener("click", () => {
-          channel.favorite = !channel.favorite;
-          renderBoards();
-        });
-        favoriteCell.appendChild(star);
-        row.appendChild(favoriteCell);
+      const cell = el("td", "cell-tools");
+      const tools = el("div");
+      const star = iconButton("star", "ghost", "icon-star" + (channel.favorite ? " active" : ""), "Preferito");
+      star.setAttribute("aria-pressed", String(Boolean(channel.favorite)));
+      star.addEventListener("click", () => {
+        channel.favorite = !channel.favorite;
+        renderBoards();
+      });
+      tools.appendChild(star);
 
-        const notifyCell = document.createElement("td");
-        const notify = document.createElement("input");
-        notify.type = "checkbox";
-        notify.checked = Boolean(channel.notifyOnChange);
-        notify.title = "Avviso quando cambia stato";
-        notify.setAttribute("aria-label", notify.title);
-        notify.addEventListener("change", () => { channel.notifyOnChange = notify.checked; });
-        notifyCell.appendChild(notify);
-        row.appendChild(notifyCell);
+      const notify = document.createElement("input");
+      notify.type = "checkbox";
+      notify.checked = Boolean(channel.notifyOnChange);
+      notify.addEventListener("change", () => { channel.notifyOnChange = notify.checked; });
+      const text = el("label");
+      text.title = "Avviso quando cambia stato";
+      text.append(notify, "Avvisami");
+      tools.appendChild(text);
 
-        const profileCell = document.createElement("td");
-        if (isProbeBoard(board)) {
-          row.appendChild(profileCell);
-          table.appendChild(row);
-          continue;
-        }
-        const button = el("button", "small", (channel.profile && channel.profile.enabled) ? "Attivo" : "Imposta");
+      if (!isProbeBoard(board)) {
+        const button = el("button", "small", channel.profile && channel.profile.enabled ? "Orari: attivi" : "Orari");
         button.addEventListener("click", () => openProfileDialog(board, channel));
-        profileCell.appendChild(button);
-        row.appendChild(profileCell);
-        table.appendChild(row);
+        tools.appendChild(button);
       }
-      box.appendChild(table);
-      const id = el("p", "muted mono", "ID " + board.id);
-      id.style.margin = "0.5rem 0 0";
-      box.appendChild(id);
-      container.appendChild(box);
-    });
-    renderDisplayChoice();
-    renderOnboardAddresses();
+      cell.appendChild(tools);
+      row.appendChild(cell);
+      table.appendChild(row);
+    }
+    return table;
+  }
+
+  // Apre la sezione Schede su quella indicata.
+  function openBoard(id) {
+    state.openBoards.add(id);
+    $("panel-boards").open = true;
+    renderBoards();
+    const at = ((state.config && state.config.boards) || []).filter((board) => !board.onboard).findIndex((board) => board.id === id);
+    const box = $("boards").children[at];
+    if (box) box.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
   const ONBOARD_NAMES = { relay1: "Relè 1", relay2: "Relè 2", probe: "Sonda a bordo" };
+
+  // Relè e sonda a bordo hanno già il loro riquadro: qui dentro vanno nome, stanza e preferito.
+  function renderOnboardBoard(board) {
+    const container = $("board-" + board.onboard);
+    if (board.kind === "thermostat" && !isProbeBoard(board)) {
+      const fields = el("div", "fields");
+      fields.style.marginTop = "0.75rem";
+      addThermostatFields(fields, board);
+      container.appendChild(fields);
+    }
+    container.appendChild(channelTable(board));
+  }
 
   // Indirizzo AlgoDomo di relè e sonda a bordo, accanto a ciascuno. Prima di salvare è quello
   // che prenderanno: stessa scelta del firmware (settings.cpp, syncOnboard).
   function renderOnboardAddresses() {
     const boards = (state.config && state.config.boards) || [];
     const taken = new Set(boards.filter((board) => !board.onboard).map((board) => Number(board.address)));
-    const used = { relay1: segValue("cfg-relay1") !== "off", relay2: segValue("cfg-relay2") !== "off", probe: $("cfg-probe").checked };
+    const kinds = { relay1: segValue("cfg-relay1"), relay2: segValue("cfg-relay2"), probe: $("cfg-probe").checked ? "thermostat" : "off" };
     Object.keys(ONBOARD_NAMES).forEach((key, index) => {
-      const target = $("address-" + key);
-      target.textContent = "";
-      if (!state.config || !used[key]) return;
       const own = boards.find((board) => board.onboard === key);
+      const used = Boolean(state.config) && kinds[key] !== "off";
+      $("address-" + key).classList.toggle("hidden", !used);
+      // Nome e stanza si scelgono quando la scheda c'è, cioè dopo aver salvato.
+      $("board-" + key).classList.toggle("hidden", !used || !own || own.kind !== (kinds[key] === "switch" ? "light" : "thermostat"));
+      if (!used) return;
       let address = own ? Number(own.address) : 251 + index;
       if (taken.has(address)) address = 251 + index;
       for (let free = 250; taken.has(address) && free > 0; free--) address = free;
       taken.add(address);
-      target.textContent = " · indirizzo AlgoDomo " + address;
+      showAddress($("address-" + key), address);
     });
   }
 
@@ -2214,13 +2410,21 @@
     const ticks = displayTicks();
     if (chosen && ticks.length && !displayPages().length) ticks[0].checked = true;
     $("display-thermostat").classList.toggle("hidden", !chosen);
-    $("display-turn").classList.toggle("hidden", displayPages().length < 2);
+    const active = chosen && displayPages().length > 0;
+    for (const row of document.querySelectorAll(".key-thermostat")) row.classList.toggle("hidden", !active);
+    for (const row of document.querySelectorAll(".key-inputs")) row.classList.toggle("hidden", active);
+    $("display-turn").classList.toggle("hidden", !active || displayPages().length < 2);
   }
 
   const BOARD_KINDS = { light: "Luci", shutter: "Tapparelle", dimmer: "Dimmer", thermostat: "Termostato" };
 
   function zigbeeDevice(ieee) {
     return ((state.zigbee && state.zigbee.devices) || []).find((device) => device.ieee === ieee);
+  }
+
+  function isPlugBoard(board) {
+    const device = board.zigbee && zigbeeDevice(board.zigbee);
+    return Boolean(device && device.plug);
   }
 
   function isProbeBoard(board) {
@@ -2336,6 +2540,8 @@
     renderSequences();
     renderInputs();
     renderRoomColors();
+    const server = String((config.update && config.update.server) || "smartdomocerebro.it").trim().replace(/\/+$/, "");
+    $("guide-link").href = (server.includes("://") ? server : "https://" + server) + "/api/public/firmware/guida-display.pdf";
     renderWifi();
     updateDependent();
     state.saved = JSON.stringify(collectConfig());
@@ -2358,6 +2564,7 @@
     const wanted = (config.boards || []).some((board) => (board.channels || []).some((channel) => channel.notifyOnChange)) ||
       (config.inputs || []).some((item) => item.enabled && item.notifyOnChange);
     $("notify-hint").classList.toggle("hidden", Boolean(routes) || !wanted);
+    renderSummaries();
   }
 
   // C'è qualcosa da salvare? Si confronta quello che si salverebbe con quello che c'è.
@@ -2412,6 +2619,7 @@
       const head = el("div", "board-head");
       head.style.marginBottom = item.enabled && !live.panel ? "" : "0";
       head.appendChild(el("strong", null, item.name || "Ingresso " + (index + 1)));
+      head.appendChild(el("span", "spacer"));
       box.appendChild(head);
       container.appendChild(box);
       if (live.panel) {
@@ -2755,6 +2963,7 @@
     dot.className = "dot" + (cls ? " " + cls : "");
     $("cloud-state").textContent = label;
     $("cloud-state-hint").textContent = hint;
+    renderSummaries();
   }
 
   async function loadCloudStatus() {
@@ -2765,7 +2974,7 @@
 
   const ZIGBEE_KINDS = {
     light: "Luci / relè", dimmer: "Dimmer", shutter: "Tapparella", thermostat: "Termostato",
-    probe: "Sonda di temperatura", input: "Ingresso (pulsante o sensore)",
+    probe: "Sonda di temperatura", input: "Pulsante o sensore",
   };
 
   async function loadZigbee() {
@@ -2780,6 +2989,12 @@
     renderZigbeeDevices();
     renderZigbeeSystem();
     if (zigbeeBoardsOutdated()) mergeZigbeeBoards().catch(() => {});
+    // Prese e sonde si distinguono solo dall'elenco Zigbee, che arriva dopo le schede.
+    const kinds = JSON.stringify((zigbee.devices || []).map((device) => [device.ieee, device.kind, Boolean(device.plug)]));
+    if (kinds !== applyZigbee.kinds && state.config && !$("panel-boards").contains(document.activeElement)) {
+      applyZigbee.kinds = kinds;
+      renderBoards();
+    }
   }
 
   async function zigbeeAction(path, body, message) {
@@ -2810,6 +3025,13 @@
     $("zb-hint").textContent = hint;
     $("btn-zb-pair").disabled = !ready;
     renderZigbeePairing();
+    renderSummaries();
+  }
+
+  // Che cos'è, in parole: una presa per il resto si comporta come una luce.
+  function zigbeeKind(device) {
+    if (device.plug) return device.channels > 1 ? "Prese on / off" : "Presa on / off";
+    return ZIGBEE_KINDS[device.kind] || "";
   }
 
   function renderZigbeePairing() {
@@ -2817,8 +3039,10 @@
     $("zb-pairing").classList.toggle("hidden", left === 0);
     $("btn-zb-pair").classList.toggle("hidden", left > 0);
     $("zb-time").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
-    const joined = state.zigbee && state.zigbee.lastJoined;
-    $("zb-joined").textContent = joined ? "Trovato: " + joined : "Nessun dispositivo trovato finora.";
+    const joined = state.zigbee && state.zigbee.lastJoined && zigbeeDevice(state.zigbee.lastJoined);
+    $("zb-joined").textContent = !joined ? "Nessun dispositivo trovato finora."
+      : joined.stage === "interview" ? "Trovato, lo sto riconoscendo…"
+      : "Trovato: " + (joined.name || joined.model || joined.ieee) + (joined.stage === "ready" && joined.kind !== "input" ? " · indirizzo " + joined.address : "");
   }
 
   function renderZigbeeDevices() {
@@ -2826,7 +3050,7 @@
     // Non si ridisegna sotto le dita di chi sta scrivendo o premendo un pulsante, e solo se e'
     // cambiato qualcosa: un pulsante sostituito mentre lo si preme non fa niente.
     if (container.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
-    if (container.querySelector("button:active")) return;
+    if (container.querySelector("button:active, summary:active")) return;
     const zigbee = state.zigbee || {};
     const drawn = JSON.stringify([zigbee.devices, zigbee.orphans, [...state.zigbeeEdits]], (key, value) => key === "seenSec" ? undefined : value);
     if (drawn === renderZigbeeDevices.drawn) return;
@@ -2834,14 +3058,13 @@
     container.innerHTML = "";
     for (const device of zigbee.devices || []) container.appendChild(zigbeeBox(device));
     for (const orphan of zigbee.orphans || []) {
-      const box = el("div", "board");
-      const head = el("div", "board-head");
-      head.appendChild(el("strong", null, orphan.name));
+      const { box, body } = foldingBoard(orphan.ieee, showAddress(el("span"), orphan.address), orphan.name, "Non è nella rete Zigbee", "off");
+      body.appendChild(el("p", "muted", "Abbina di nuovo il dispositivo per ritrovare stanza e profili, oppure elimina la scheda."));
+      const row = el("div", "row");
       const remove = el("button", "small danger", "Elimina scheda");
       remove.addEventListener("click", () => removeZigbee(orphan, true));
-      head.appendChild(remove);
-      box.appendChild(head);
-      box.appendChild(el("p", "muted", "Indirizzo " + orphan.address + ": il dispositivo non è nella rete Zigbee. Abbinalo di nuovo per ritrovare stanza e profili, oppure elimina la scheda."));
+      row.appendChild(remove);
+      body.appendChild(row);
       container.appendChild(box);
     }
   }
@@ -2964,21 +3187,18 @@
   }
 
   function zigbeeBox(device) {
-    const box = el("div", "board");
-    const head = el("div", "board-head");
-    const title = el("strong", null, device.name || device.ieee);
-    head.appendChild(title);
-    const actions = el("div", "row");
-    if (device.stage === "failed") {
-      const retry = el("button", "small", "Riprova");
-      retry.addEventListener("click", () => zigbeeAction("retry", { ieee: device.ieee }, "Riconoscimento riavviato"));
-      actions.appendChild(retry);
-    }
-    const remove = el("button", "small danger", "Rimuovi");
-    remove.addEventListener("click", () => removeZigbee(device, false));
-    actions.appendChild(remove);
-    head.appendChild(actions);
-    box.appendChild(head);
+    const [dot, condition] = device.stage === "interview" ? ["warn", "Riconoscimento in corso…"]
+      : device.stage === "failed" ? ["off", "Non riconosciuto"]
+      : device.online ? ["on", "Raggiungibile"] : ["off", "Non raggiungibile"];
+    // Pulsanti e sensori non rispondono a un indirizzo: mandano uno scenario.
+    const ready = device.stage === "ready";
+    const badge = showAddress(el("span"), !ready ? 0 : device.kind === "input" ? device.scenario : device.address,
+      ready && device.kind === "input" ? "scenario" : "indirizzo");
+    if (device.stage === "failed" && !state.zigbeeSeen.has(device.ieee)) state.openBoards.add(device.ieee);
+    state.zigbeeSeen.add(device.ieee);
+    const kind = zigbeeKind(device);
+    const { box, body } = foldingBoard(device.ieee, badge, device.name || device.model || device.ieee,
+      (ready && kind ? kind + " · " : "") + condition, dot);
 
     const info = el("div", "zb-meta");
     const chip = (text, dot) => {
@@ -2987,26 +3207,28 @@
       node.appendChild(el("span", null, text));
       info.appendChild(node);
     };
-    if (device.stage === "interview") chip("Riconoscimento in corso…", "warn");
-    else if (device.stage === "failed") chip("Non riconosciuto", "off");
-    else chip(device.online ? "Raggiungibile" : "Non raggiungibile", device.online ? "on" : "off");
-    if (ZIGBEE_KINDS[device.kind]) {
-      chip(ZIGBEE_KINDS[device.kind] + (device.channels > 1 ? " · " + device.channels + " canali" : ""));
-    }
-    if (typeof device.temperature === "number") chip(device.temperature.toFixed(1) + " °C");
+    if (device.channels > 1) chip(device.channels + " canali");
+    if (typeof device.temperature === "number") chip(device.temperature.toFixed(1).replace(".", ",") + " °C");
     if (typeof device.humidity === "number") chip(device.humidity + " % umidità");
     if (typeof device.position === "number") chip("Aperta al " + device.position + " %");
     if (typeof device.power === "number") chip(Math.round(device.power) + " W");
     if (typeof device.battery === "number") chip("Batteria " + device.battery + " %", device.battery <= 15 ? "off" : "");
     if (device.lqi) chip("Segnale " + Math.round(device.lqi * 100 / 255) + " %");
-    box.appendChild(info);
+    if (info.childElementCount) body.appendChild(info);
+
+    const actions = el("div", "row");
+    if (device.stage === "failed") {
+      const retry = el("button", "small", "Riprova");
+      retry.addEventListener("click", () => zigbeeAction("retry", { ieee: device.ieee }, "Riconoscimento riavviato"));
+      actions.appendChild(retry);
+    }
 
     if (device.stage === "failed") {
       if (device.datapoints) {
-        box.appendChild(el("p", "muted", "Usa il protocollo proprietario Tuya e questo modello non è ancora tra quelli conosciuti. Per aggiungerlo servono il nome qui sotto e i dati che sta inviando:"));
-        box.appendChild(el("p", "mono", device.datapoints));
+        body.appendChild(el("p", "muted", "Usa il protocollo proprietario Tuya e questo modello non è ancora tra quelli conosciuti. Per aggiungerlo servono il nome qui sotto e i dati che sta inviando:"));
+        body.appendChild(el("p", "mono", device.datapoints));
       } else {
-        box.appendChild(el("p", "muted", "Il dispositivo si è collegato ma non ha detto cosa sa fare. Se è a batteria premi un suo pulsante per svegliarlo e poi «Riprova»."));
+        body.appendChild(el("p", "muted", "Il dispositivo si è collegato ma non ha detto cosa sa fare. Se è a batteria premi un suo pulsante per svegliarlo e poi «Riprova»."));
       }
     }
 
@@ -3036,11 +3258,11 @@
         fields.appendChild(wrap);
       };
       field("Nome", "text", "name");
-      if (device.kind !== "input") field("Indirizzo sul bus", "number", "address", [1, 254]);
+      if (device.kind !== "input") field("Indirizzo AlgoDomo", "number", "address", [1, 254]);
       if (device.kind === "input" || device.inputs) field("Scenario inviato (AAnn, 0 = nessuno)", "number", "scenario", [0, 255]);
-      box.appendChild(fields);
+      body.appendChild(fields);
       if (device.kind === "input") {
-        box.appendChild(el("p", "muted", "Quando il pulsante viene premuto o il sensore scatta parte lo scenario indicato: avvia le sequenze con lo stesso «Comando bus» e arriva anche alle altre schede sul bus."));
+        body.appendChild(el("p", "muted", "Quando il pulsante viene premuto o il sensore scatta parte lo scenario indicato: avvia le sequenze con lo stesso «Comando bus» e arriva anche alle altre schede sul bus."));
       }
       save.addEventListener("click", async () => {
         save.disabled = true;
@@ -3054,14 +3276,20 @@
         // La conferma arriva dal coordinatore: si rilegge subito dopo.
         setTimeout(() => loadZigbee().then(mergeZigbeeBoards).catch(() => {}), 700);
       });
-      const row = el("div", "row");
-      row.style.marginTop = "0.6rem";
-      row.appendChild(save);
-      box.appendChild(row);
+      actions.appendChild(save);
+      if (device.boardId) {
+        const room = el("button", "small", "Stanza, preferiti e orari");
+        room.addEventListener("click", () => openBoard(device.boardId));
+        actions.appendChild(room);
+      }
     }
 
     const label = [device.manufacturer, device.model].filter(Boolean).join(" · ");
-    box.appendChild(el("p", "muted mono", (label ? label + " · " : "") + device.ieee));
+    body.appendChild(el("p", "muted mono", (label ? label + " · " : "") + device.ieee));
+    const remove = el("button", "small danger", "Rimuovi");
+    remove.addEventListener("click", () => removeZigbee(device, false));
+    actions.appendChild(remove);
+    body.appendChild(actions);
     return box;
   }
 
@@ -3545,7 +3773,7 @@
       };
       board.channels = buildChannels(board);
       state.config.boards.push(board);
-      renderBoards();
+      openBoard(board.id);
     });
 
     $("btn-add-sequence").addEventListener("click", () => {
@@ -3560,6 +3788,15 @@
 
     $("btn-save").addEventListener("click", saveConfig);
     $("btn-discard").addEventListener("click", () => loadConfig().catch((error) => toast(error.message, true)));
+    for (const button of $("net-tabs").querySelectorAll("button")) {
+      button.addEventListener("click", () => {
+        for (const other of $("net-tabs").querySelectorAll("button")) {
+          other.classList.toggle("active", other === button);
+          other.setAttribute("aria-pressed", String(other === button));
+          $("net-" + other.dataset.value).classList.toggle("hidden", other !== button);
+        }
+      });
+    }
     bindSeg("cfg-theme", saveTheme);
     bindSeg("cfg-cloud-transport", updateCloudForm);
     bindSeg("cfg-display-mode", updateDisplayChoice);

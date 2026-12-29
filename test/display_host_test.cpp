@@ -70,13 +70,60 @@ int main(int argc, char **argv) {
   }
   check("cambia l'IP: si riscrivono solo le sue righe", onlyIp);
 
-  view.pairingLeft = 165;
-  draw(view, canvas);
-  save(folder, "2-pairing", canvas);
-  view.lastJoined = "Tapparella cucina è lunga";
-  draw(view, canvas);
-  save(folder, "3-pairing-trovato", canvas);
-  check("pairing: nome del dispositivo", !pageEmpty(canvas, 6));
+  {
+    // Il pairing: in ascolto, trovato, riconosciuto con l'indirizzo, non riconosciuto.
+    View pairing = view;
+    pairing.pairing = true;
+    pairing.pairingLeft = 165;
+    Canvas listening, asking, ready, input, unknown, closed, nothing;
+    draw(pairing, listening);
+    save(folder, "2-pairing", listening);
+    pairing.found = Found::Asking;
+    draw(pairing, asking);
+    save(folder, "3-pairing-trovato", asking);
+    pairing.found = Found::Ready;
+    pairing.foundName = "Presa 4F2A";
+    pairing.foundAddress = 203;
+    draw(pairing, ready);
+    save(folder, "3b-pairing-indirizzo", ready);
+    pairing.foundAddress = 204;
+    draw(pairing, other);
+    bool only = true;
+    for (size_t page = 0; page < PAGES; page++) {
+      if (page < 3 || page > 6) only = only && memcmp(ready.pages[page], other.pages[page], WIDTH) == 0;
+    }
+    check("pairing: l'indirizzo assegnato, in grande", only && memcmp(&ready, &other, sizeof(ready)) != 0 && !pageEmpty(ready, 1));
+    pairing.foundAddress = 0;
+    pairing.foundName = "Pulsante 1B07";
+    draw(pairing, input);
+    save(folder, "3c-pairing-pulsante", input);
+    pairing.found = Found::Unknown;
+    pairing.foundName = "TS0601";
+    draw(pairing, unknown);
+    save(folder, "3d-pairing-non-riconosciuto", unknown);
+    pairing.found = Found::Ready;
+    pairing.foundName = "Tapparella cucina è lunga";
+    pairing.foundAddress = 254;
+    pairing.pairingLeft = 0;
+    draw(pairing, closed);
+    save(folder, "3e-pairing-chiuso", closed);
+    pairing.found = Found::None;
+    draw(pairing, nothing);
+    save(folder, "3f-pairing-niente", nothing);
+    const Canvas *all[] = {&listening, &asking, &ready, &input, &unknown, &closed, &nothing};
+    bool distinct = true;
+    for (size_t a = 0; a < 7; a++) {
+      for (size_t b = a + 1; b < 7; b++) distinct = distinct && memcmp(all[a], all[b], sizeof(Canvas)) != 0;
+    }
+    check("pairing: ogni momento ha la sua schermata", distinct);
+    pairing.countdown = 7;
+    pairing.countdownToPairing = true;
+    draw(pairing, canvas);
+    save(folder, "12-conto-pairing", canvas);
+    pairing.countdownToPairing = false;
+    draw(pairing, other);
+    check("il conto del pairing non si confonde con quello del riavvio", memcmp(&canvas, &other, sizeof(canvas)) != 0);
+  }
 
   View setup;
   setup.hotspot = true;
@@ -106,7 +153,6 @@ int main(int argc, char **argv) {
   check("nome lungo: scorre a pezzi", memcmp(canvas.pages[1], other.pages[1], WIDTH) != 0);
 
   View thermostat = view;
-  thermostat.pairingLeft = 0;
   thermostat.battery = false;
   thermostat.thermostat = true;
   thermostat.name = "Soggiorno";
@@ -199,9 +245,9 @@ int main(int argc, char **argv) {
   thermostat.reachable = false;
   draw(thermostat, canvas);
   save(folder, "9-termostato-scollegato", canvas);
-  thermostat.pairingLeft = 100;
+  thermostat.pairing = view.pairing = true;
+  thermostat.pairingLeft = view.pairingLeft = 100;
   draw(thermostat, canvas);
-  view.pairingLeft = 100;
   view.battery = true;
   draw(view, other);
   check("durante il pairing vince la schermata Zigbee", memcmp(&canvas, &other, sizeof(canvas)) == 0);
@@ -238,7 +284,8 @@ int main(int argc, char **argv) {
   wild.zigbeeState = "ready";
   wild.devices = 4000000000u;
   wild.pairingLeft = 4000000000u;
-  wild.lastJoined = "\xC3";
+  wild.foundName = "\xC3";
+  wild.foundAddress = 4000000000u;
   wild.hasTemperature = true;
   wild.temperature = -12345.6f;
   wild.name = std::string(300, '\xC3');
@@ -252,6 +299,8 @@ int main(int argc, char **argv) {
     wild.running = tick % 5;
     wild.page = tick % 7 ? tick : 4000000000u;
     wild.pages = tick % 3 ? tick / 4 : 4000000000u;
+    wild.pairing = tick < 30;
+    wild.found = static_cast<Found>(tick % 4);
     if (tick > 20) wild.pairingLeft = 0;
     draw(wild, canvas);
   }

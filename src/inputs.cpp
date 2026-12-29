@@ -22,10 +22,9 @@ struct InputState {
 
 InputState g_states[cfg::INPUT_COUNT];
 
-// I tasti sotto il display premuti tutti e tre insieme riavviano: prima di far partire la
-// sequenza di un tasto si aspetta di vedere se arrivano gli altri. Una pressione breve parte
-// appena si lascia il tasto.
-constexpr uint32_t CHORD_WAIT_MS = 400;
+// I tasti sotto il display hanno anche altri compiti (riavvio, pairing, vedi panel.h): prima di
+// far partire la sequenza di un tasto si aspetta di capire se e' uno di quelli. Una pressione
+// breve parte appena si lascia il tasto.
 
 bool readActive(const cfg::InputCfg &config) {
   const int level = digitalRead(config.gpio);
@@ -94,7 +93,7 @@ void loop() {
       continue;
     }
     if (state.decideAt != 0) {
-      if (panel::buttonsMuted()) {
+      if (panel::muted(item.gpio)) {
         state.decideAt = 0;
       } else if (!state.active || static_cast<int32_t>(now - state.decideAt) >= 0) {
         state.decideAt = 0;
@@ -114,7 +113,7 @@ void loop() {
     state.active = raw;
     if (!raw) continue;  // si avvia sul fronte di attivazione, non al rilascio
 
-    if (panel::isButton(item.gpio)) state.decideAt = (now + CHORD_WAIT_MS) | 1;
+    if (panel::isButton(item.gpio)) state.decideAt = (now + panel::decideAfterMs(item.gpio)) | 1;
     else trigger(i);
   }
 }

@@ -6,8 +6,8 @@
 
 // Modalita' termostato del Cerebro Remote: il display mostra i termostati scelti in
 // Configurazione, uno per pagina, e i tre tasti sotto lo comandano (vedi panel_controls.h). Finche' e' attiva i
-// tasti non fanno scattare gli ingressi. Tenuti premuti tutti e tre per dieci secondi riavviano
-// il gateway, qualunque cosa mostri il display. Dove il display non c'e' le funzioni non fanno nulla.
+// tasti non fanno scattare gli ingressi. Quello centrale tenuto premuto apre il pairing Zigbee,
+// tutti e tre per dieci secondi riavviano il gateway, qualunque cosa mostri il display. Dove il display non c'e' le funzioni non fanno nulla.
 namespace panel {
 
 void begin();
@@ -20,10 +20,12 @@ bool active();
 bool ownsButton(int8_t gpio);
 // Il pin e' di uno dei tre tasti sotto il display.
 bool isButton(int8_t gpio);
-// I tre tasti sono premuti insieme (riavvio, vedi restart_chord.h): non comandano altro.
-bool buttonsMuted();
+// Il tasto sta servendo a questo (riavvio, pairing): il suo ingresso non deve scattare.
+bool muted(int8_t gpio);
+// Quanto aspettare, con un tasto premuto, prima di farne scattare l'ingresso.
+uint32_t decideAfterMs(int8_t gpio);
 
-// Riempie la parte del termostato; false = va mostrata la schermata normale.
-bool fill(display::View &view);
+// Riempie la parte del termostato e del pairing; il resto e' la schermata di rete.
+void fill(display::View &view);
 
 }  // namespace panel

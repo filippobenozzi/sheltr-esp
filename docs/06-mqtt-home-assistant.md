@@ -5,7 +5,7 @@ broker, le entità compaiono da sole, senza scrivere YAML.
 
 ## Configurazione
 
-*Configurazione → MQTT Home Assistant*:
+*Configurazione → Home Assistant*:
 
 | Campo | Default | Note |
 |---|---|---|

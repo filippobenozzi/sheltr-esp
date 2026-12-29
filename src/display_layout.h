@@ -15,6 +15,14 @@ constexpr size_t PAGES = 8;     // righe di 8 pixel
 constexpr size_t WIDTH = 128;
 constexpr size_t COLUMNS = 16;  // caratteri per riga
 
+// Il dispositivo trovato durante il pairing.
+enum class Found : uint8_t {
+  None,
+  Asking,   // si e' collegato, gli si sta chiedendo che cos'e'
+  Ready,    // riconosciuto: ha nome e indirizzo
+  Unknown,  // non si capisce che cos'e'
+};
+
 struct View {
   bool hasTime = false;
   std::string date;  // "24/12"
@@ -29,8 +37,12 @@ struct View {
   bool zigbee = false;
   std::string zigbeeState;  // ready | starting | failed | offline
   unsigned devices = 0;
-  unsigned pairingLeft = 0;  // secondi
-  std::string lastJoined;
+
+  bool pairing = false;      // si mostra il pairing: rete aperta, o quello che si e' trovato
+  unsigned pairingLeft = 0;  // secondi; 0 = rete richiusa
+  Found found = Found::None;
+  std::string foundName;     // nome, oppure modello se non e' stato riconosciuto
+  unsigned foundAddress = 0;  // 0 = tasti e sensori, che non ne usano uno
 
   bool hasMains = false;
   bool battery = false;     // mancano i 12 V dell'alimentatore
@@ -55,7 +67,8 @@ struct View {
   unsigned page = 0;   // quale termostato, se ce n'e' piu' d'uno
   unsigned pages = 1;
 
-  int countdown = -1;  // riavvio coi tre tasti: secondi che mancano, prende tutto lo schermo
+  int countdown = -1;  // secondi che mancano, prende tutto lo schermo; -1 = nessun conto
+  bool countdownToPairing = false;  // al pairing (tasto centrale) invece che al riavvio (tutti e tre)
 
   unsigned tick = 0;  // avanza di uno ogni 3 s: scorre i testi troppo lunghi
 };

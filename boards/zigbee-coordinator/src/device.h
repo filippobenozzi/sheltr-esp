@@ -66,6 +66,7 @@ struct Device {
   std::string manufacturer;
   std::string model;
   Kind kind = Kind::Unknown;
+  bool plug = false;  // e' una presa: per il resto un interruttore come gli altri
   std::vector<Endpoint> endpoints;
   std::vector<uint8_t> channels;  // endpoint del canale 1, 2, ...
   // Primo scenario AAnn emesso quando l'ingresso 1 si attiva (ingresso 2 -> nn+1, ...).

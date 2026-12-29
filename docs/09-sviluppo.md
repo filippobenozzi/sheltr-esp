@@ -111,8 +111,13 @@ I gateway cercano gli aggiornamenti sul **portale**, che distribuisce i firmware
 `backend/firmware`. Una versione nuova si fa così, col progetto `sheltr-cloud` accanto a questo:
 
 1. alza `SHELTR_FW_VERSION` in `platformio.ini` e in `boards/*/platformio.ini` (uguale nei tre file) e fai il commit;
-2. `scripts/publish.sh` fa le prove, compila i quattro firmware e li copia nel portale con versione e impronte;
+2. `scripts/publish.sh` fa le prove, rifà la guida del display, compila i quattro firmware e li copia nel portale con
+   versione e impronte;
 3. nel portale fai il commit e lancia `scripts/release.sh`. Aggiornato il server, i gateway vedono la versione nuova.
+
+La **guida del display** (PDF, A5) la fa `scripts/display_guide.py`: le schermate le disegna il codice del display, i testi
+stanno lì dentro e vanno aggiornati con ogni cambiamento a schermate e tasti. Se quelli sono cambiati dopo,
+`publish.sh` si ferma. Serve Chrome. Per vederla: `python3 scripts/display_guide.py guida.pdf`.
 
 La versione si confronta per numero: senza alzarla nessuno si accorge del cambiamento, e lo script si ferma.
 

@@ -49,14 +49,18 @@ non ricevere le risposte.
 |---|---|
 | Nessuna rete configurata, o rete non raggiungibile | nome e **password dell'hotspot**, indirizzo `192.168.4.1` |
 | In rete | nome del WiFi, **IP locale**, `cerebro.local`, dispositivi Zigbee |
-| Abbinamento in corso | conto alla rovescia e ultimo dispositivo trovato |
+| Tasto centrale tenuto premuto | conto alla rovescia, poi il [pairing Zigbee](#pairing-coi-tasti) |
+| Pairing Zigbee | tempo che resta, poi dispositivo trovato e **indirizzo AlgoDomo** che ha preso |
 | Modalità termostato | nome, giorno e ora, **temperatura** in grande, setpoint, indirizzo di rete |
 | Tre tasti premuti insieme | conto alla rovescia del [riavvio](#riavvio-coi-tasti) |
+
+Una **guida in PDF** con tutte le schermate, in formato A5, si scarica dal portale (*Tools → Firmware*) e dalla pagina del
+gateway (*Configurazione → Display e tasti*).
 
 Nelle schermate di rete ci sono in alto giorno e ora, in basso alimentazione (`RETE`, `BATTERIA` o `USB`) e temperatura della sonda sulla scheda.
 
 La password dell'hotspot è in chiaro sul display: quando il dispositivo è senza rete chi vede il quadro può comandare la
-casa; per il resto, WiFi compreso, serve la password di Configurazione. Quella dell'hotspot si cambia in *Sistema → Rete*.
+casa; per il resto, WiFi compreso, serve la password di Configurazione. Quella dell'hotspot si cambia in *Configurazione → Rete*.
 
 ### Modalità termostato
 
@@ -78,8 +82,21 @@ più di una. Dopo un riavvio si riparte dalla prima.
 La temperatura scelta parte **dopo 3 secondi** di pausa, come dall'interfaccia web, fra 5 e 30 °C. Accendendo con un
 valore appena scelto parte subito quello; spegnendo lo si annulla; cambiando pagina parte subito.
 
-Tenendo premuto il tasto centrale per poco più di un secondo si rivedono per 15 secondi rete e indirizzo. Con la
-modalità attiva i tasti non fanno scattare gli ingressi 3–5.
+Con la modalità attiva i tasti non fanno scattare gli ingressi 3–5.
+
+### Pairing coi tasti
+
+Tieni premuto il **tasto centrale**: dopo un secondo il display conta da 10 a 0 e apre il pairing Zigbee per 3 minuti
+(dalla 0.9.4). Vale con qualunque schermata.
+
+- **Lasciandolo prima** dello zero il pairing non si apre, e per 15 secondi si vedono rete e indirizzo IP. Se la rete Zigbee
+  non è pronta si vedono subito.
+- Quando un dispositivo si collega compare **Trovato!**; appena è riconosciuto si leggono il **nome** e l'**indirizzo
+  AlgoDomo**. Un pulsante o un sensore non ha indirizzo, ma uno scenario. Se se ne abbina più di uno, resta l'ultimo.
+- Un tocco al tasto centrale chiude. Altrimenti il risultato resta un minuto dopo la fine del pairing.
+- Intanto − e + non cambiano il termostato. Le stesse schermate compaiono aprendo il pairing dalla pagina web.
+
+Per questo, col display sulla rete, la sequenza del tasto centrale parte quando lo si lascia, entro un secondo.
 
 ### Riavvio coi tasti
 
@@ -125,7 +142,7 @@ Il DR154 e le schede stanno quindi sulla stessa linea, a **9600 8N1**: il gatewa
 
 1. Il display mostra l'hotspot `Cerebro-XXXX` e la sua password: collegati col telefono.
 2. Si apre da sola la pagina: metti la [password di Configurazione](03-configurazione.md#password-di-configurazione-e-sistema)
-   e compare il pannello **WiFi**.
+   e si apre la sezione **Rete**, sul WiFi.
 3. Scegli la rete, scrivi la password, premi **Collega**.
 4. Il display passa a mostrare l'IP sulla rete di casa e l'hotspot si spegne.
 
@@ -133,10 +150,10 @@ Il DR154 e le schede stanno quindi sulla stessa linea, a **9600 8N1**: il gatewa
 
 In *Configurazione → Dispositivi Zigbee*:
 
-1. premi **Aggiungi dispositivo**: la rete resta aperta 3 minuti;
+1. premi **Aggiungi dispositivo**, o tieni premuto il [tasto centrale](#pairing-coi-tasti): la rete resta aperta 3 minuti;
 2. metti il dispositivo in abbinamento (di solito tenendo premuto il suo pulsante per 5–10 secondi);
 3. quando compare nell'elenco è già una **scheda del protocollo**: dagli un nome, e assegna la stanza
-   nella sezione *Schede*.
+   nella sezione *Schede*. Il suo **indirizzo AlgoDomo** si legge accanto al nome.
 
 **Rimuovi** toglie il dispositivo e la sua scheda. Prima di farlo dice a che cosa è collegato e che fine fa:
 
@@ -158,12 +175,17 @@ frame AlgoDomo come una scheda vera.
 
 | Dispositivo Zigbee | Scheda | Comandi |
 |---|---|---|
-| Lampadina on/off, presa, relè (fino a 8 canali) | Luci | `0x51`–`0x54`, `0x65`–`0x68`, `0x57` |
+| Lampadina on/off, relè (fino a 8 canali) | Luci | `0x51`–`0x54`, `0x65`–`0x68`, `0x57` |
+| **Presa**, multipresa (un canale per presa) | Luci: si usa come un interruttore | come sopra |
 | Lampadina o modulo dimmerabile | Dimmer | `0x5B`, livelli 0–9 |
 | Tapparella, tenda | Tapparelle | `0x5C` |
 | Termostato, valvola termostatica (Zigbee standard o [Tuya](#termostati-tuya)) | Termostato | `0x5A`, `0x6B` |
 | Sensore di temperatura | Sonda | solo lettura nel polling `0x40` |
 | Pulsante, telecomando, contatto, movimento, allagamento | — | invia lo scenario `AAnn` scelto |
+
+Una presa resta un interruttore anche se dichiara la luminosità, come fanno quelle IKEA e Innr; diventa un dimmer solo se è
+davvero una presa regolabile. Prima della 0.9.4 quelle finivano fra i dimmer: aggiornato il coordinatore Zigbee, che si
+aggiorna solo dalla sua USB, si riconoscono da sole. Il nome che avevano già resta.
 
 I comandi arrivano da ovunque: interfaccia, Home Assistant, portale, sequenze, profili orari e anche dal
 **bus RS485**, dove il gateway risponde per conto dei dispositivi Zigbee. Un comando risulta confermato
@@ -217,7 +239,7 @@ Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il 
 
 - Fino a 32 dispositivi.
 - Il protocollo ha 10 livelli di dimmer e un dimmer per indirizzo.
-- Dei dispositivi **Tuya proprietari** (`TS0601`) sono supportati solo i termostati in tabella.
+- Dei dispositivi **Tuya proprietari** (`TS0601`) sono supportati solo i termostati in tabella: niente prese o interruttori.
 - Colore e tonalità del bianco delle lampadine non hanno un comando nel protocollo 1.6.
 - I dispositivi a batteria dormono: i comandi arrivano in genere in un paio di secondi, ma se il segnale è debole
   o il termostato è appena rientrato in rete possono volerci uno o due minuti.
@@ -236,7 +258,7 @@ Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il 
 
 ## Relè e sonda a bordo
 
-*Configurazione → Relè e sonda*. Ciascuno dei due relè può essere:
+*Configurazione → Schede → Relè e sonda a bordo*. Ciascuno dei due relè può essere:
 
 | Uso | Nel controllo |
 |---|---|
@@ -244,9 +266,9 @@ Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il 
 | **On / off** | una tile con ON e OFF, come una luce |
 | **Termostato** | un termostato che chiude il relè con la temperatura della **sonda a bordo** |
 
-**Mostra la sonda fra i dispositivi** aggiunge anche la sola temperatura, senza comandi. Gli ingressi si mostrano dalla loro
+**Mostrala fra i dispositivi** aggiunge anche la sola temperatura, senza comandi. Gli ingressi si mostrano dalla loro
 sezione. Tutto compare nelle stanze, fra i preferiti, nei profili orari, nelle sequenze, in Home Assistant e **nel portale**,
-con nome e stanza a scelta in *Schede*. Per il bus e per il portale sono schede agli indirizzi 251 (relè 1), 252 (relè 2) e
+con nome e stanza a scelta, sotto a ciascuno dopo aver salvato. Per il bus e per il portale sono schede agli indirizzi 251 (relè 1), 252 (relè 2) e
 253 (sonda); se uno è già di una scheda vera, si prende il primo libero sotto. L'**indirizzo AlgoDomo** è scritto accanto a
 ogni relè in uso e alla sonda.
 

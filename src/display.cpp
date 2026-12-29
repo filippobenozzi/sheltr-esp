@@ -109,8 +109,6 @@ View currentView() {
   view.zigbee = true;
   view.zigbeeState = zigbee::state().c_str();
   view.devices = zigbee::deviceCount();
-  view.pairingLeft = zigbee::pairingLeft();
-  view.lastJoined = zigbee::lastJoined().c_str();
 #endif
 
   view.hasMains = true;

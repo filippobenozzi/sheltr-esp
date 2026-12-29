@@ -4,7 +4,8 @@
 #   scripts/publish.sh [cartella di sheltr-cloud]     (di solito ../sheltr-cloud)
 #
 # Fa le prove, compila i quattro firmware da questo commit e li copia in backend/firmware del
-# portale, con versione, dimensioni e impronte (manifest.json). Escono alla prossima versione
+# portale, con versione, dimensioni e impronte (manifest.json) e con la guida del display in PDF
+# (scripts/display_guide.py). Escono alla prossima versione
 # del portale: si salva il commit di la' e si lancia  scripts/release.sh.
 #
 # I gateway confrontano la versione: per proporre un aggiornamento va alzata SHELTR_FW_VERSION
@@ -39,6 +40,15 @@ if old.get("version") == sys.argv[2] and old.get("commit") != sys.argv[3]:
 PY
 fi
 
+# La guida del display va riletta ogni volta che cambiano schermate o tasti.
+last() { git log -1 --format=%ct -- "$@"; }
+if [ "$(last src/display_layout.cpp src/panel.cpp src/panel_controls.h src/pairing_screen.h src/restart_chord.h)" -gt "$(last scripts/display_guide.py)" ] \
+  && [ "${GUIDA_OK:-}" != 1 ]; then
+  echo "Display o tasti sono cambiati dopo la guida: aggiorna i testi in scripts/display_guide.py." >&2
+  echo "Se non c'e' niente da cambiare: GUIDA_OK=1 scripts/publish.sh" >&2
+  exit 1
+fi
+
 pio="${PIO:-$(command -v pio || true)}"
 if [ -z "$pio" ]; then
   pio="$PWD/.pio/venv/bin/pio"
@@ -54,6 +64,7 @@ scripts/test.sh
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/cerebro-publish.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
+python3 scripts/display_guide.py "$work/guida-display.pdf" "$portal"
 build() { # cartella, ambiente
   echo "==> $2"
   "$pio" run -d "$1" -e "$2" >"$work/log" 2>&1 || { tail -n 40 "$work/log" >&2; exit 1; }
@@ -98,4 +109,5 @@ manifest = {
 for key, image in images.items():
     print(f"{key}: {image['size'] // 1024} KB")
 PY
+cp "$work/guida-display.pdf" "$target/guida-display.pdf"
 echo "==> $version in $target: ora il commit nel portale e scripts/release.sh."

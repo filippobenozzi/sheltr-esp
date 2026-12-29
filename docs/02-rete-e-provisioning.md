@@ -7,7 +7,7 @@ un **hotspot di configurazione**.
 
 - Attiva di fabbrica, indirizzo in **DHCP**.
 - Appena ottiene l'indirizzo, registra il nome mDNS: `http://cerebro.local`.
-- Per usare un IP statico: *Sistema → Rete*, togli la spunta «Indirizzo automatico (DHCP)» e
+- Per usare un IP statico: *Configurazione → Rete → Indirizzo IP*, togli la spunta «Indirizzo automatico (DHCP)» e
   compila IP, gateway, netmask e DNS. Il valore vale sia per Ethernet sia per il WiFi.
 
 Se il cavo non è collegato o non c'è DHCP il led del connettore resta spento e la UI mostra
@@ -22,16 +22,16 @@ L'hotspot si accende quando non c'è connettività: **subito** se non c'è nessu
    `cerebro1234`.
 2. Un DNS interno risponde a qualunque dominio con `192.168.4.1`, quindi telefoni e computer aprono
    automaticamente il portale.
-3. Metti la [password di Configurazione](03-configurazione.md#password-di-configurazione-e-sistema): il pannello **WiFi** è
-   il primo della pagina. Scegli la rete fra quelle trovate, scrivi la sua password e premi **Collega**.
+3. Metti la [password di Configurazione](03-configurazione.md#password-di-configurazione-e-sistema): la sezione
+   **Rete** è già aperta sul WiFi. Scegli la rete fra quelle trovate, scrivi la sua password e premi **Collega**.
 4. Se la connessione riesce, dopo 20 secondi l'hotspot si spegne e il dispositivo resta raggiungibile su
    `http://cerebro.local` (o sull'IP mostrato nell'intestazione).
 
 Mentre l'hotspot è aperto il WiFi configurato viene riprovato ogni minuto, ma solo se non c'è nessuno
 collegato: la ricerca sposta la radio di canale e farebbe cadere il telefono.
 
-SSID, password e comportamento dell'hotspot si cambiano in *Sistema → Rete*. Se
-disattivi «Apri l'hotspot se non c'è connettività» il dispositivo resterà accessibile solo via cavo:
+SSID, password e comportamento dell'hotspot si cambiano in *Configurazione → Rete → WiFi → Hotspot di
+configurazione*. Se disattivi «Apri l'hotspot quando non c'è rete» il dispositivo resterà accessibile solo via cavo:
 usalo soltanto su installazioni fisse.
 
 ## Dominio locale `cerebro.local`

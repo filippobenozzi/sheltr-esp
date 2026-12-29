@@ -9,8 +9,11 @@
 // premuto uno, ogni tocco dell'altro ne passa una.
 //
 // Tenendo premuto - o + si scorre veloci. Come nell'interfaccia web il valore parte dopo tre
-// secondi di pausa, cosi' una regolazione di 3 gradi manda un comando solo. Tenendo premuto
-// il tasto centrale si rivede la schermata con rete e indirizzo.
+// secondi di pausa, cosi' una regolazione di 3 gradi manda un comando solo.
+//
+// Tenendo premuto quello centrale parte un conto alla rovescia di dieci secondi: a zero si apre
+// il pairing Zigbee, lasciandolo prima si rivede la schermata con rete e indirizzo. Finche' il
+// display mostra il pairing i tasti non comandano altro, e quello centrale lo chiude.
 
 #include <stdint.h>
 
@@ -22,7 +25,9 @@ class Controls {
     bool minus = false;
     bool power = false;
     bool plus = false;
-    bool locked = false;  // la temperatura non si cambia: - e + servono solo per le pagine
+    bool locked = false;   // la temperatura non si cambia: - e + servono solo per le pagine
+    bool pairing = false;  // il pairing si puo' aprire
+    bool covered = false;  // il display mostra il pairing
   };
   struct Order {
     bool ready = false;
@@ -35,7 +40,9 @@ class Controls {
   static constexpr uint32_t REPEAT_AFTER_MS = 600;
   static constexpr uint32_t REPEAT_EVERY_MS = 200;
   static constexpr uint32_t SEND_AFTER_MS = 3000;
-  static constexpr uint32_t LONG_PRESS_MS = 1200;
+  static constexpr uint32_t LONG_PRESS_MS = 1000;
+  static constexpr uint32_t PAIRING_MS = 10000;
+  static constexpr uint32_t ZERO_MS = 500;  // il tempo di leggere lo zero
   static constexpr uint32_t INFO_MS = 15000;
   static constexpr float STEP = 0.5f;
   static constexpr float MIN = 5.0f;
@@ -48,7 +55,10 @@ class Controls {
     const bool power = power_.update(raw.power, now);
 
     if (minus_.released() || plus_.released()) stepped_ = false;
-    if ((minus || plus) && minus_.down() && plus_.down()) {
+    if (raw.covered) {
+      minus_.ignore();
+      plus_.ignore();
+    } else if ((minus || plus) && minus_.down() && plus_.down()) {
       const Key &first = minus ? plus_ : minus_;
       if (now - first.since() < REPEAT_AFTER_MS || first.ignored()) {
         // Il primo dei due aveva gia' cambiato la temperatura: come non detto.
@@ -78,14 +88,24 @@ class Controls {
     }
 
     if (power) longPress_ = false;
-    if (power_.down() && !longPress_ && now - power_.since() >= LONG_PRESS_MS) {
+    const uint32_t held = now - power_.since();
+    if (power_.down() && !longPress_ && !raw.covered && held >= LONG_PRESS_MS) {
       longPress_ = true;
-      infoUntil_ = now + INFO_MS;
-      info_ = true;
+      if (raw.pairing) counting_ = true;
+      else openInfo(now);
+    }
+    if (counting_ && held >= LONG_PRESS_MS + PAIRING_MS + ZERO_MS) {
+      counting_ = false;
+      pair_ = true;
     }
     if (power_.released()) {
-      if (longPress_) {
+      if (counting_) {  // lasciato prima dello zero
+        counting_ = longPress_ = false;
+        openInfo(now);
+      } else if (longPress_) {
         longPress_ = false;
+      } else if (raw.covered) {
+        close_ = true;
       } else if (info(now)) {
         closeInfo();
       } else {
@@ -100,8 +120,7 @@ class Controls {
       }
     }
 
-    const bool held = minus_.down() || plus_.down();
-    if (pending_ && held) sendAt_ = now + SEND_AFTER_MS;
+    if (pending_ && (minus_.down() || plus_.down())) sendAt_ = now + SEND_AFTER_MS;
     if (pending_ && static_cast<int32_t>(now - sendAt_) >= 0) sendNow();
   }
 
@@ -115,11 +134,21 @@ class Controls {
     pending_ = false;
   }
 
-  // Va cambiata pagina: true una volta sola.
-  bool takeTurn() {
-    const bool turn = turn_;
-    turn_ = false;
-    return turn;
+  // true una volta sola: va cambiata pagina, va aperto il pairing, va chiuso.
+  bool takeTurn() { return taken(turn_); }
+  bool takePair() { return taken(pair_); }
+  bool takeClose() { return taken(close_); }
+
+  // Secondi che mancano al pairing; -1 = nessun conto in corso.
+  int countdown(uint32_t now) const {
+    if (!counting_) return -1;
+    const uint32_t gone = now - power_.since() - LONG_PRESS_MS;
+    return gone >= PAIRING_MS ? 0 : static_cast<int>((PAIRING_MS - gone + 999) / 1000);
+  }
+
+  void openInfo(uint32_t now) {
+    info_ = true;
+    infoUntil_ = now + INFO_MS;
   }
 
   // Comando da eseguire, una volta sola.
@@ -180,6 +209,11 @@ class Controls {
 
   static float clamp(float value) { return value < MIN ? MIN : value > MAX ? MAX : value; }
   void closeInfo() { info_ = false; }
+  static bool taken(bool &flag) {
+    const bool was = flag;
+    flag = false;
+    return was;
+  }
 
   Key minus_;
   Key power_;
@@ -193,6 +227,9 @@ class Controls {
   float valueBefore_ = 0;
   bool turn_ = false;
   bool longPress_ = false;
+  bool counting_ = false;
+  bool pair_ = false;
+  bool close_ = false;
   bool info_ = false;
   uint32_t infoUntil_ = 0;
 };

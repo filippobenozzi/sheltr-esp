@@ -48,6 +48,7 @@ struct Device {
   uint8_t scenario = 0;
   uint8_t lqi = 0;
   uint8_t inputs = 0;
+  bool plug = false;  // luce che in realta' e' una presa
   bool online = false;
   bool batteryPowered = false;
   bool summer = false;
@@ -99,6 +100,7 @@ uint32_t g_nextClockAt = 0;
 uint32_t g_pairingUntil = 0;
 bool g_pairing = false;
 String g_lastJoined;
+uint32_t g_joinedAt = 0;
 String g_lastError;
 bool g_savePending = false;
 uint32_t g_saveAt = 0;
@@ -366,8 +368,11 @@ void handleDevice(JsonDocument &doc) {
     device->ieee = ieee;
   }
   const uint8_t previousAddress = device->address;
+  const String previousStage = device->stage;
+  const bool wasOnline = device->online;
   device->name = doc["name"] | "";
   device->kind = doc["kind"] | "unknown";
+  device->plug = doc["plug"] | false;
   device->manufacturer = doc["manufacturer"] | "";
   device->model = doc["model"] | "";
   device->stage = doc["stage"] | "interview";
@@ -393,7 +398,15 @@ void handleDevice(JsonDocument &doc) {
   device->power = doc["power"] | 0;
   device->seenAt = millis() - (doc["seen"] | 0) * 1000UL;
   device->listed = true;
-  if (isNew && g_pairing) g_lastJoined = ieee;
+  // Uno gia' conosciuto e rimesso in abbinamento ritrova il suo indirizzo: vale come trovato.
+  const bool back = !isNew && ((!wasOnline && device->online) ||
+                               (previousStage != device->stage && device->stage == "interview"));
+  if (g_pairing && (isNew || back)) {
+    g_lastJoined = ieee;
+    g_joinedAt = millis() | 1;
+  } else if (g_lastJoined == ieee && previousStage != device->stage) {
+    g_joinedAt = millis() | 1;
+  }
 
   syncBoard(*device);
   if (cfg::findBoardByZigbee(ieee) == nullptr) return;
@@ -549,10 +562,19 @@ size_t deviceCount() {
   return count;
 }
 
-String lastJoined() {
+bool joined(Joined &out) {
   const Device *device = g_lastJoined.length() ? find(g_lastJoined) : nullptr;
-  return device != nullptr ? device->name : String();
+  if (device == nullptr) return false;
+  out.name = device->name;
+  out.kind = device->kind;
+  out.stage = device->stage;
+  out.model = device->model;
+  // Tasti e sensori non rispondono a un indirizzo: mandano uno scenario.
+  out.address = device->stage == "ready" && device->kind != "input" ? device->address : 0;
+  return true;
 }
+
+uint32_t joinedAt() { return g_lastJoined.length() ? g_joinedAt : 0; }
 
 bool handles(uint8_t address) {
   if (address == 0) return false;
@@ -631,6 +653,7 @@ bool pair(uint16_t seconds, String &error) {
   g_pairingUntil = millis() + seconds * 1000UL;
   if (seconds > 0) {
     g_lastJoined = "";
+    g_joinedAt = 0;
     g_removed.clear();  // adesso puo' rientrare chiunque
   }
   g_lastError = "";
@@ -796,6 +819,7 @@ void statusJson(JsonObject out) {
     item["ieee"] = device.ieee;
     item["name"] = device.name;
     item["kind"] = device.kind;
+    if (device.plug) item["plug"] = true;
     item["manufacturer"] = device.manufacturer;
     item["model"] = device.model;
     item["stage"] = device.stage;
@@ -846,7 +870,8 @@ bool ready() { return false; }
 String state() { return "offline"; }
 uint16_t pairingLeft() { return 0; }
 size_t deviceCount() { return 0; }
-String lastJoined() { return String(); }
+bool joined(Joined &) { return false; }
+uint32_t joinedAt() { return 0; }
 bool handles(uint8_t) { return false; }
 SheltrBus::Result transact(const uint8_t *, bool) { return SheltrBus::Result(); }
 bool isListed(const String &) { return false; }

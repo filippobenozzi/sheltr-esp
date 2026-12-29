@@ -156,7 +156,7 @@ void pageMarks(Canvas &out, size_t page, unsigned current, unsigned total) {
 
 // Numero grande, 24 pixel di altezza: la temperatura si legge da lontano. Le cifre sono
 // disegnate a segmenti, piu' pulite del carattere normale ingrandito.
-size_t bigWidth(char c) { return c == '.' ? 9 : c == '1' ? 8 : c == '-' ? 14 : 19; }
+size_t bigWidth(char c) { return c == '.' || c == ':' ? 9 : c == '1' ? 8 : c == '-' ? 14 : 19; }
 
 void bigChar(uint32_t (&columns)[WIDTH], size_t left, char c) {
   constexpr int W = 16;
@@ -170,6 +170,11 @@ void bigChar(uint32_t (&columns)[WIDTH], size_t left, char c) {
   };
   if (c == '.') {
     fill(1, 1 + T, H - T, H);
+    return;
+  }
+  if (c == ':') {
+    fill(1, 1 + T, 6, 6 + T);
+    fill(1, 1 + T, H - 6 - T, H - 6);
     return;
   }
   if (c == '1') {
@@ -193,10 +198,10 @@ void bigChar(uint32_t (&columns)[WIDTH], size_t left, char c) {
   if (lit & 0x40) fill(1, W - 1, middle - T / 2, middle + T / 2);
 }
 
-void centerBig(Canvas &out, size_t page, const std::string &text) {
+void centerBig(Canvas &out, size_t page, const std::string &text, bool degree) {
   size_t width = 0;
   for (char c : text) width += bigWidth(c);
-  const size_t total = width + 8;  // piu' il simbolo dei gradi
+  const size_t total = width + (degree ? 8 : 0);
   size_t left = total < WIDTH ? (WIDTH - total) / 2 : 0;
   uint32_t columns[WIDTH] = {};
   for (char c : text) {
@@ -207,7 +212,7 @@ void centerBig(Canvas &out, size_t page, const std::string &text) {
     const uint32_t lowered = columns[x] << 4;  // mezza riga piu' giu': non tocca ne' sopra ne' sotto
     for (size_t i = 0; i < 4; i++) out.pages[page + i][x] = static_cast<uint8_t>(lowered >> (i * 8));
   }
-  for (int x = 0; x < 8; x++) {
+  for (int x = 0; degree && x < 8; x++) {
     const size_t at = left + static_cast<size_t>(x);
     if (at < WIDTH) out.pages[page][at] |= static_cast<uint8_t>(glyphColumn(DEGREE, x) << 4);
   }
@@ -252,7 +257,7 @@ void drawThermostat(const View &view, Canvas &out) {
   small(out, 0, when, WIDTH - clock);
   small(out, 0, fitSmall(plain(view.name), view.tick, WIDTH - clock - (clock ? 6 : 0)), 0);
 
-  if (view.hasRoom && view.room > -100 && view.room < 100) centerBig(out, 1, degrees(view.room));
+  if (view.hasRoom && view.room > -100 && view.room < 100) centerBig(out, 1, degrees(view.room), true);
   else centerTall(out, 2, "--.-");
   // Ai lati del numero, sopra - e +. In pausa non si mostra niente.
   if (view.battery && view.hasBattery) icon(out, 2, 0, BATTERY);
@@ -280,6 +285,51 @@ void drawThermostat(const View &view, Canvas &out) {
                              : view.ip.substr(0, 15),
         0);
   pageMarks(out, 7, view.page, view.pages);
+}
+
+void centerSmall(Canvas &out, size_t page, const std::string &text) {
+  const size_t width = smallWidth(text);
+  small(out, page, text, width < WIDTH ? (WIDTH - width) / 2 : 0);
+}
+
+// Il pairing: quanto resta, poi che cosa si e' trovato e l'indirizzo che ha preso. In fondo, sopra
+// il tasto centrale, che cosa fa.
+void drawPairing(const View &view, Canvas &out) {
+  char left[12] = "";
+  if (view.pairingLeft > 0) snprintf(left, sizeof(left), "%u:%02u", view.pairingLeft / 60 % 100, view.pairingLeft % 60);
+  small(out, 0, "Pairing Zigbee", 0);
+
+  if (view.found == Found::None) {
+    if (view.pairingLeft > 0) {
+      centerBig(out, 1, left, false);
+      center(out, 5, "In ascolto...");
+    } else {
+      center(out, 3, "Nessun");
+      center(out, 4, "dispositivo");
+    }
+  } else {
+    small(out, 0, left, WIDTH - smallWidth(left));
+    const std::string name = fit(plain(view.foundName), view.tick);
+    if (view.found == Found::Asking) {
+      centerTall(out, 2, "Trovato!");
+      centerSmall(out, 5, "Lo sto riconoscendo...");
+    } else if (view.found == Found::Unknown) {
+      center(out, 2, "Trovato, ma non");
+      center(out, 3, "riconosciuto");
+      center(out, 5, name);
+    } else {
+      center(out, 1, name);
+      if (view.foundAddress > 0) {
+        centerSmall(out, 2, "indirizzo AlgoDomo");
+        centerBig(out, 3, std::to_string(view.foundAddress % 1000), false);
+      } else {
+        centerSmall(out, 3, "Tasto o sensore:");
+        centerSmall(out, 4, "scegli il suo scenario");
+        centerSmall(out, 5, "dalla pagina web");
+      }
+    }
+  }
+  centerSmall(out, 7, view.pairingLeft > 0 ? "chiudi" : "ok");
 }
 
 std::string zigbeeLine(const View &view) {
@@ -319,12 +369,17 @@ std::string plain(const std::string &utf8) {
 void draw(const View &view, Canvas &out) {
   memset(&out, 0, sizeof(out));
   if (view.countdown >= 0) {
-    center(out, 0, view.countdown > 0 ? "RIAVVIO FRA" : "RIAVVIO");
+    const std::string what = view.countdownToPairing ? "PAIRING" : "RIAVVIO";
+    center(out, 0, view.countdown > 0 ? what + " FRA" : what);
     centerHuge(out, std::to_string(view.countdown > 99 ? 99 : view.countdown));
-    center(out, 7, view.countdown > 0 ? "Lascia: annulla" : "");
+    if (view.countdown > 0) center(out, 7, view.countdownToPairing ? "Lascia: rete" : "Lascia: annulla");
     return;
   }
-  if (view.thermostat && view.pairingLeft == 0) {
+  if (view.pairing) {
+    drawPairing(view, out);
+    return;
+  }
+  if (view.thermostat) {
     drawThermostat(view, out);
     return;
   }
@@ -332,15 +387,7 @@ void draw(const View &view, Canvas &out) {
 
   split(out, 0, view.hasTime ? clip(view.date) : "Cerebro", view.hasTime ? clip(view.time) : "--:--");
 
-  if (view.pairingLeft > 0) {
-    // Mentre si aggancia un dispositivo l'IP resta visibile: l'interfaccia e' aperta li'.
-    center(out, 1, clip(view.ip.empty() ? "rete assente" : view.ip));
-    char left[24];
-    snprintf(left, sizeof(left), "PAIRING %u:%02u", view.pairingLeft / 60, view.pairingLeft % 60);
-    centerTall(out, 2, clip(left));
-    center(out, 5, view.lastJoined.empty() ? "In ascolto..." : "Trovato:");
-    if (!view.lastJoined.empty()) center(out, 6, fit(plain(view.lastJoined), view.tick));
-  } else if (view.hotspot) {
+  if (view.hotspot) {
     print(out, 1, "Rete WiFi:", 0);
     center(out, 2, fit(ssid, view.tick));
     print(out, 3, "Password:", 0);

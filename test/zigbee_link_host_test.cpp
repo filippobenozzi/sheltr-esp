@@ -173,6 +173,44 @@ int main() {
   run(3000);
   check(shown(LAMP) && cfg::findBoardByZigbee(LAMP) != nullptr, "riabbinata");
 
+  // Quello che il display racconta durante il pairing.
+  {
+    const char *PLUG = "00124bfffe000003";
+    const auto tell = [PLUG](const char *stage, const char *rest) {
+      reply("dev", std::string("{\"ieee\":\"") + PLUG + "\",\"stage\":\"" + stage + "\",\"online\":true," + rest + "}");
+      run(100);
+    };
+    zigbee::Joined joined;
+    check(zigbee::pair(180, error) && !zigbee::joined(joined) && zigbee::joinedAt() == 0, "pairing appena aperto: nessuno");
+    tell("interview", "\"kind\":\"unknown\"");
+    const uint32_t seen = zigbee::joinedAt();
+    check(zigbee::joined(joined) && joined.stage == "interview" && joined.address == 0 && seen != 0, "trovato, lo si sta riconoscendo");
+    tell("ready", "\"kind\":\"light\",\"plug\":true,\"channels\":1,\"name\":\"Presa 0003\",\"address\":203");
+    check(zigbee::joined(joined) && joined.stage == "ready" && joined.name == "Presa 0003" && joined.address == 203 &&
+              zigbee::joinedAt() != seen, "riconosciuto: nome e indirizzo");
+    const cfg::Board *plug = cfg::findBoardByZigbee(PLUG);
+    check(plug != nullptr && plug->kind == "light" && plug->address == 203 && plug->channels.size() == 1, "la presa e' un on / off col suo indirizzo");
+    JsonDocument doc;
+    zigbee::statusJson(doc.to<JsonObject>());
+    bool flagged = false;
+    for (JsonObjectConst item : doc["devices"].as<JsonArrayConst>()) flagged = flagged || (item["ieee"] == PLUG && item["plug"] == true);
+    check(flagged, "la pagina sa che e' una presa");
+    const uint32_t after = zigbee::joinedAt();
+    tell("ready", "\"kind\":\"light\",\"plug\":true,\"channels\":1,\"name\":\"Presa 0003\",\"address\":203,\"power\":12");
+    check(zigbee::joinedAt() == after, "gli aggiornamenti di stato non sono una novita'");
+
+    // Rimessa in abbinamento senza toglierla: si ritrova con lo stesso indirizzo.
+    reply("dev", std::string("{\"ieee\":\"") + PLUG + "\",\"stage\":\"ready\",\"online\":false,\"kind\":\"light\",\"channels\":1,\"name\":\"Presa 0003\",\"address\":203}");
+    run(100);
+    check(zigbee::pair(180, error) && !zigbee::joined(joined), "un pairing nuovo riparte da zero");
+    tell("ready", "\"kind\":\"light\",\"channels\":1,\"name\":\"Presa 0003\",\"address\":203");
+    check(zigbee::joined(joined) && joined.address == 203, "anche uno gia' conosciuto vale come trovato");
+
+    reply("dev", "{\"ieee\":\"00124bfffe000004\",\"stage\":\"ready\",\"online\":true,\"kind\":\"input\",\"name\":\"Pulsante 0004\",\"address\":204}");
+    run(100);
+    check(zigbee::joined(joined) && joined.kind == "input" && joined.address == 0, "un pulsante non ha un indirizzo da mostrare");
+  }
+
   // Sparita dal coordinatore mentre si riavviava: resta solo la scheda, che si elimina.
   g_devices.clear();
   g_uptime = 1;

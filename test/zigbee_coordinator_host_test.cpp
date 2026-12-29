@@ -425,6 +425,49 @@ static void testLight() {
   check("silenzio: errore entro 3 s", !bench.command(201, 0x51, {0x53}, 3000) && bench.host.errors.size() == 1);
 }
 
+static void testPlugs() {
+  printf("Prese\n");
+  struct Case {
+    const char *what;
+    uint16_t deviceId;
+    bool level;
+    const char *model;
+    bool plug;
+    Kind kind;
+  };
+  const Case cases[] = {
+      {"presa Zigbee 3.0 (0x0051)", 0x0051, false, "SP 120", true, Kind::Light},
+      {"presa on/off (0x010A)", 0x010A, false, "Plug-1", true, Kind::Light},
+      {"presa che dichiara anche la luminosita' (IKEA)", 0x010A, true, "TRADFRI control outlet", true, Kind::Light},
+      {"comando di potenza (0x0009)", 0x0009, false, "SPLZB-131", true, Kind::Light},
+      {"presa Tuya che si presenta come luce", 0x0100, true, "TS011F", true, Kind::Light},
+      {"presa Aqara", 0x0104, false, "lumi.plug.maeu01", true, Kind::Light},
+      {"presa dimmerabile (0x010B)", 0x010B, true, "Dim-Plug", false, Kind::Dimmer},
+      {"luce qualunque", 0x0100, false, "Lamp", false, Kind::Light},
+  };
+  uint8_t n = 40;
+  for (const Case &item : cases) {
+    Bench bench;
+    std::vector<uint16_t> clusters = {CL_BASIC, CL_ONOFF, CL_METERING, CL_ELECTRICAL};
+    if (item.level) clusters.push_back(CL_LEVEL);
+    Fake device = fake(n++, {ep(1, item.deviceId, clusters)});
+    device.model = item.model;
+    device.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+    if (item.level) device.attributes[{CL_LEVEL, 0}] = {T_U8, 254};
+    bench.join(device);
+    const Device &d = bench.dev(device);
+    check(std::string(item.what) + ": " + d.name, d.ready && d.kind == item.kind && d.plug == item.plug && d.address == 200 &&
+                                                       (d.name.rfind("Presa ", 0) == 0) == item.plug);
+    if (!item.plug) continue;
+    check("  si accende e si spegne al suo indirizzo", bench.command(200, 0x51, {0x41}) && bench.lastPoll(200)[4] == 1 &&
+                                                           bench.command(200, 0x51, {0x53}) && bench.lastPoll(200)[4] == 0);
+  }
+  Bench bench;
+  Fake strip = fake(60, {ep(1, 0x0051, {CL_BASIC, CL_ONOFF}), ep(2, 0x0051, {CL_BASIC, CL_ONOFF})});
+  bench.join(strip);
+  check("multipresa: un canale per presa", bench.dev(strip).plug && bench.dev(strip).channels.size() == 2 && bench.dev(strip).name.rfind("Presa ", 0) == 0);
+}
+
 static void testDimmer() {
   printf("Dimmer\n");
   Bench bench;
@@ -1177,6 +1220,7 @@ static void testGarbage() {
 int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   testLight();
+  testPlugs();
   testDimmer();
   testShutter();
   testThermostat();

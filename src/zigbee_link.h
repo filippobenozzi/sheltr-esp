@@ -24,7 +24,17 @@ bool ready();
 String state();             // offline | starting | ready | failed
 uint16_t pairingLeft();     // secondi rimasti di pairing, 0 = rete chiusa
 size_t deviceCount();       // dispositivi riconosciuti
-String lastJoined();        // ultimo dispositivo agganciato durante il pairing in corso
+
+// Ultimo dispositivo agganciato nel pairing in corso, o nell'ultimo fatto.
+struct Joined {
+  String name;
+  String kind;
+  String stage;  // interview | ready | failed
+  String model;
+  uint8_t address = 0;  // quello che gli e' stato assegnato; 0 = non ancora, o non ne ha
+};
+bool joined(Joined &out);
+uint32_t joinedAt();  // quando se n'e' saputo qualcosa di nuovo; 0 = nessuno
 
 // true se a quell'indirizzo risponde un dispositivo Zigbee.
 bool handles(uint8_t address);

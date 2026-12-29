@@ -16,11 +16,15 @@ ripristino di fabbrica; le API lo ignorano se provi a cambiarlo. Il nome dell'im
 | Sezione | Contenuto |
 |---|---|
 | **Controllo** | preferiti e stanze; entrando in una stanza si vedono i suoi dispositivi e le sue sequenze |
-| **Configurazione** *(protetta da password)* | nome e aspetto, WiFi, portale, alimentazione, display, relè e sonda, Zigbee, schede, ingressi, sequenze, colori, Home Assistant |
-| **Sistema** *(stessa password)* | stato, bus seriale, orologio, rete, accesso e password, avvisi via email, diagnostica frame, aggiornamento, backup, manutenzione |
+| **Configurazione** *(protetta da password)* | rete (WiFi e indirizzo IP), nome e aspetto, portale, alimentazione, dispositivi Zigbee, schede con relè e sonda a bordo, display e tasti con gli ingressi, sequenze, colori, Home Assistant |
+| **Sistema** *(stessa password)* | stato, bus seriale, orologio, accesso e password, avvisi via email, diagnostica frame, aggiornamento, backup, manutenzione |
 
 Compaiono solo le voci che la scheda ha davvero: su Cerebro ETH S3 non ci sono alimentazione, display, relè e Zigbee, su
 Cerebro Remote non si scelgono i pin, che sono quelli del circuito.
+
+In *Configurazione* ogni sezione è una riga con il suo riassunto e si apre toccandola. Schede, dispositivi Zigbee, relè e
+sonda mostrano in un riquadro il loro **indirizzo AlgoDomo**; un pulsante o un sensore Zigbee, che non ne ha uno, mostra
+lo scenario che manda.
 
 Quando si cambia qualcosa in *Configurazione* o in *Sistema* compare in basso la barra **Modifiche non salvate**, con
 *Salva* e *Annulla*: vale per tutta la pagina. Il salvataggio ricarica solo ciò che è cambiato; se serve un riavvio
@@ -33,7 +37,7 @@ scelta è salvata sul gateway, quindi resta e vale per chiunque apra l'interfacc
 
 ## Preferiti
 
-La stella su ogni tile (o la colonna *Preferito* nella tabella dei canali) aggiunge il dispositivo alla
+La stella su ogni tile (o accanto a ogni canale, in *Schede*) aggiunge il dispositivo alla
 sezione **Preferiti**, mostrata in cima al controllo prima delle stanze. Anche le sequenze possono essere
 messe tra i preferiti. Il flag è salvato nella configurazione, quindi vale per tutti i browser.
 
@@ -251,7 +255,7 @@ curl -X POST http://cerebro.local/api/sequences/buonanotte/run
 
 Otto contatti fisici possono avviare una sequenza.
 
-- In *Configurazione → Ingressi* si assegnano **nome, stanza, preferito, sequenza da avviare** e la **notifica
+- In *Configurazione → Display e tasti → Ingressi* (*Ingressi* su Cerebro ETH S3) si assegnano **nome, stanza, preferito, sequenza da avviare** e la **notifica
   allo scatto**, con testo libero (vuoto = testo predefinito). Notifica e testo si sincronizzano col portale nei due
   sensi: la notifica vera la invia lui.
 - Su Cerebro ETH S3, in *Sistema → Collegamento degli ingressi* si scelgono **GPIO, pull-up, verso del contatto e

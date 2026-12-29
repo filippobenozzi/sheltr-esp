@@ -150,6 +150,7 @@ void sendDevice(const zb::Device &device) {
   doc["name"] = device.name;
   doc["address"] = device.address;
   doc["kind"] = zb::kindName(device.kind);
+  if (device.plug) doc["plug"] = true;
   doc["channels"] = device.channels.size();
   doc["manufacturer"] = device.manufacturer;
   doc["model"] = device.model;
