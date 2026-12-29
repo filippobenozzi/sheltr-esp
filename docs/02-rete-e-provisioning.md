@@ -22,8 +22,8 @@ L'hotspot si accende quando non c'è connettività: **subito** se non c'è nessu
    `cerebro1234`.
 2. Un DNS interno risponde a qualunque dominio con `192.168.4.1`, quindi telefoni e computer aprono
    automaticamente il portale.
-3. Il pannello **WiFi** è il primo della pagina e non chiede la password di Configurazione: scegli la rete fra quelle
-   trovate, inserisci la password e premi **Collega**.
+3. Metti la [password di Configurazione](03-configurazione.md#password-di-configurazione-e-sistema): il pannello **WiFi** è
+   il primo della pagina. Scegli la rete fra quelle trovate, scrivi la sua password e premi **Collega**.
 4. Se la connessione riesce, dopo 20 secondi l'hotspot si spegne e il dispositivo resta raggiungibile su
    `http://cerebro.local` (o sull'IP mostrato nell'intestazione).
 

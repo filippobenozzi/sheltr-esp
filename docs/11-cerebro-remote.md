@@ -55,8 +55,8 @@ non ricevere le risposte.
 
 In alto data e ora, in basso alimentazione (`RETE`, `BATTERIA` o `USB`) e temperatura della sonda sulla scheda.
 
-La password dell'hotspot è in chiaro sul display: chi vede il quadro può comandare la casa e cambiare il WiFi quando il
-dispositivo è senza rete; per il resto serve la password di Configurazione. Si cambia in *Sistema → Rete*.
+La password dell'hotspot è in chiaro sul display: quando il dispositivo è senza rete chi vede il quadro può comandare la
+casa; per il resto, WiFi compreso, serve la password di Configurazione. Quella dell'hotspot si cambia in *Sistema → Rete*.
 
 ### Modalità termostato
 
@@ -118,7 +118,8 @@ Il DR154 e le schede stanno quindi sulla stessa linea, a **9600 8N1**: il gatewa
 ## Primo avvio
 
 1. Il display mostra l'hotspot `Cerebro-XXXX` e la sua password: collegati col telefono.
-2. Si apre da sola la pagina di configurazione, col pannello **WiFi**.
+2. Si apre da sola la pagina: metti la [password di Configurazione](03-configurazione.md#password-di-configurazione-e-sistema)
+   e compare il pannello **WiFi**.
 3. Scegli la rete, scrivi la password, premi **Collega**.
 4. Il display passa a mostrare l'IP sulla rete di casa e l'hotspot si spegne.
 
@@ -240,7 +241,8 @@ Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il 
 **Mostra la sonda fra i dispositivi** aggiunge anche la sola temperatura, senza comandi. Gli ingressi si mostrano dalla loro
 sezione. Tutto compare nelle stanze, fra i preferiti, nei profili orari, nelle sequenze, in Home Assistant e **nel portale**,
 con nome e stanza a scelta in *Schede*. Per il bus e per il portale sono schede agli indirizzi 251 (relè 1), 252 (relè 2) e
-253 (sonda); se uno è già di una scheda vera, si prende il primo libero sotto.
+253 (sonda); se uno è già di una scheda vera, si prende il primo libero sotto. L'**indirizzo AlgoDomo** è scritto accanto a
+ogni relè in uso e alla sonda.
 
 Come regola il termostato:
 

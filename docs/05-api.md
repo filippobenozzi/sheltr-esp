@@ -175,8 +175,8 @@ ottenuto con la password di Configurazione e Sistema e da passare nell'header `X
 | `/api/system/update/check` | POST | chiede al portale se c'è un firmware più nuovo |
 | `/api/system/update/install` | POST | scarica dal portale e installa quello trovato |
 | `/api/system/rtc` | POST | `{"action":"fromRtc"\|"toRtc"\|"set","time":"YYYY-MM-DDTHH:MM"}` |
-| `/api/wifi/scan` | GET | reti WiFi visibili (libera in modalità hotspot) |
-| `/api/wifi/connect` | POST | `{"ssid","password"}` (libera in modalità hotspot) |
+| `/api/wifi/scan` | GET | reti WiFi visibili |
+| `/api/wifi/connect` | POST | `{"ssid","password"}` |
 
 ## Compatibilità Smart Domo Cerebro
 

@@ -1053,15 +1053,10 @@ void handleFactoryReset() {
 
 // -------------------------------------------------------------- provisioning
 
-// In modalità hotspot il provisioning WiFi resta libero: è il primo avvio e
-// l'access point è già protetto dalla propria password.
-bool requireSystemUnlessProvisioning() {
-  if (net::apActive()) return true;
-  return requireSystem();
-}
-
+// Anche dall'hotspot, al primo avvio: la sua password si legge sul display, quella di
+// Configurazione no.
 void handleWifiScan() {
-  if (!requireSystemUnlessProvisioning()) return;
+  if (!requireSystem()) return;
   JsonDocument doc(&SpiRamAllocator::instance());
   JsonObject root = doc.to<JsonObject>();
   root["ok"] = true;
@@ -1070,7 +1065,7 @@ void handleWifiScan() {
 }
 
 void handleWifiConnect() {
-  if (!requireSystemUnlessProvisioning()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   const String ssid = bodyString(body, "ssid");

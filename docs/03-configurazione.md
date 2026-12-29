@@ -327,9 +327,8 @@ TOKEN=$(curl -s -X POST http://cerebro.local/api/system/unlock \
 curl -H "X-Sheltr-System: $TOKEN" http://cerebro.local/api/system
 ```
 
-Unica eccezione: quando il dispositivo è in **modalità hotspot**, `/api/wifi/scan` e `/api/wifi/connect`
-restano liberi, altrimenti il primo provisioning sarebbe impossibile (l'access point ha già la sua
-password). In *Configurazione* si vede solo il pannello WiFi, il resto dopo aver messo la password.
+Vale anche per il **WiFi**, dalla rete di casa come dall'**hotspot** del primo avvio: senza password di *Configurazione* non
+si vede niente, e `/api/wifi/scan` e `/api/wifi/connect` rispondono `403` (fino alla 0.9.1 dall'hotspot erano liberi).
 
 ### Login generale
 
