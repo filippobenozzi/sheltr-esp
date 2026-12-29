@@ -93,6 +93,9 @@ int main() {
   check(out[1]["config"]["network"]["wifiSsid"] == "Casa" && !out[1]["done"].is<bool>(), "poi le impostazioni");
   check(out[2]["zigbee"]["devices"].size() == 1 && out[2]["done"] == true, "poi lo Zigbee, e ha finito");
   check(has(out[1]["config"]["has"], "sharedBus") && has(out[1]["config"]["has"], "relays"), "cosa c'e' su questa scheda");
+  out = ask(R"({"action":"esp.set","r":"a2","config":{"onboard":{"relay1":"switch","relay1Remember":true}}})");
+  check(out[0]["config"]["onboard"]["relay1Remember"] == true && !out[0]["config"]["onboard"]["relay2Remember"].is<bool>(), "ricorda lo stato, dal portale");
+  out = ask(R"({"action":"esp.get","r":"a3","want":["info","config","zigbee"]})");
   check(out[1]["config"]["inputs"][2]["panel"] == true, "il tasto che serve al display");
   for (const std::string &text : g_replies) {
     check(text.find("segretissima") == std::string::npos && text.find("anche-questa") == std::string::npos && text.find("****") == std::string::npos, "nessuna password esce");

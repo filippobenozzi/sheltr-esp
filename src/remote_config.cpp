@@ -54,7 +54,7 @@ void configJson(JsonObject out) {
   copy(out, all, "display", {"showPages", "pages"});
 #endif
 #if SHELTR_HAS_RELAYS
-  copy(out, all, "onboard", {"relay1", "relay2", "probe", "probeOffset", "differential"});
+  out["onboard"] = all["onboard"];
 #endif
 
   JsonArray inputs = out["inputs"].to<JsonArray>();

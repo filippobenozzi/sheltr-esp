@@ -124,7 +124,10 @@ void fillConfig(JsonObject out) {
   JsonArray has = out["has"].to<JsonArray>();
   if (SHELTR_HAS_ETHERNET) has.add("ethernet");
   if (SHELTR_HAS_ZIGBEE) has.add("zigbee");
-  if (SHELTR_HAS_RELAYS) has.add("relays");
+  if (SHELTR_HAS_RELAYS) {
+    has.add("relays");
+    has.add("relayMemory");  // "ricorda lo stato", dalla 0.9.8
+  }
   if (SHELTR_FIXED_PINS) has.add("fixedPins");
 #if SHELTR_HAS_DISPLAY
   has.add("display");

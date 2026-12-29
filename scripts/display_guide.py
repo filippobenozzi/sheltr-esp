@@ -162,7 +162,7 @@ def pages(version, date):
 
     yield f'''<h2>Riavviare il gateway</h2>
 <div class="step wide">{screen("conto-riavvio")}<div><h3>{keys("scd")}</h3><p>Tieni premuti <b>tutti e tre i tasti</b> per 10 secondi. Allo zero il gateway si riavvia. Lasciandone uno prima, si annulla.</p></div></div>
-<p>Le impostazioni e i dispositivi restano. I relè a bordo si aprono; quelli usati come termostato riprendono da soli, quelli on / off restano spenti.</p>
+<p>Le impostazioni e i dispositivi restano. I relè a bordo si aprono per qualche secondo; poi quelli con <b>Ricorda lo stato</b> tornano com'erano, gli altri restano spenti.</p>
 <h2 class="second">Se qualcosa non va</h2>
 <table class="plain"><tr><td><b>collegamento…</b></td><td>Cerca il WiFi. Se non lo trova, dopo un po’ mostra la sua rete: vedi «Primo avvio».</td></tr>
 <tr><td><b>Zigbee: avvio</b></td><td>Il modulo Zigbee sta partendo: aspetta mezzo minuto.</td></tr>

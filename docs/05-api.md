@@ -124,7 +124,7 @@ Sezioni che non riguardano schede e rete:
 | `ui` | `theme`: `light`, `dark`, `auto` |
 | `power` *(Cerebro Remote)* | `battery` (batteria di riserva montata), `notify` (avvisa quando la corrente manca e torna) |
 | `display` *(Cerebro Remote)* | `showPages`, `pages` (id dei canali, uno per pagina, es. `["board-4-c1"]`: termostati, luci e prese, sonde; quella con le informazioni si aggiunge da sola). Prima della 0.9.6 erano `showThermostat` e `thermostats`, che si accettano ancora |
-| `onboard` *(Cerebro Remote)* | `relay1`, `relay2` (`off`, `switch`, `thermostat`), `probe` (mostra la sonda), `probeOffset` (correzione, ±10 °C), `differential` (0,1–3 °C) |
+| `onboard` *(Cerebro Remote)* | `relay1`, `relay2` (`off`, `switch`, `thermostat`), `relay1Remember`, `relay2Remember` (dopo un riavvio torna com'era; assenti se il relè non è usato), `probe` (mostra la sonda), `probeOffset` (correzione, ±10 °C), `differential` (0,1–3 °C) |
 | `update` | `enabled`, `checkIntervalHours`, `server` (portale da cui arrivano i firmware) |
 
 `GET /api/meta` riporta `theme`, `features` (cosa ha la scheda: `ethernet`, `zigbee`, `display`, `power`, `relays`,

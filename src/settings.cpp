@@ -1199,6 +1199,14 @@ bool applyJson(JsonObjectConst input, String &error) {
     JsonObjectConst onboard = input["onboard"];
     next.onboard.relays[0] = relayMode(toText(onboard["relay1"], next.onboard.relays[0]));
     next.onboard.relays[1] = relayMode(toText(onboard["relay2"], next.onboard.relays[1]));
+    const char *const rememberKeys[RELAY_COUNT] = {"relay1Remember", "relay2Remember"};
+    for (size_t i = 0; i < RELAY_COUNT; i++) {
+      int8_t &remember = next.onboard.remember[i];
+      if (next.onboard.relays[i] == "off") remember = -1;
+      else if (!onboard[rememberKeys[i]].isNull()) remember = toBool(onboard[rememberKeys[i]], remember == 1) ? 1 : 0;
+      // Fino alla 0.9.7 non si sceglieva: i termostati riprendevano, gli on/off restavano spenti.
+      else if (remember < 0) remember = next.onboard.relays[i] == "thermostat" ? 1 : 0;
+    }
     next.onboard.probe = toBool(onboard["probe"], next.onboard.probe);
     next.onboard.probeOffset = constrain(toFloat(onboard["probeOffset"], next.onboard.probeOffset), -10.0f, 10.0f);
     next.onboard.differential = constrain(toFloat(onboard["differential"], next.onboard.differential), 0.1f, 3.0f);
@@ -1362,6 +1370,8 @@ void toJson(JsonObject out, bool includeSecrets) {
   JsonObject onboard = out["onboard"].to<JsonObject>();
   onboard["relay1"] = current.onboard.relays[0];
   onboard["relay2"] = current.onboard.relays[1];
+  if (current.onboard.remember[0] >= 0) onboard["relay1Remember"] = current.onboard.remember[0] == 1;
+  if (current.onboard.remember[1] >= 0) onboard["relay2Remember"] = current.onboard.remember[1] == 1;
   onboard["probe"] = current.onboard.probe;
   onboard["probeOffset"] = roundf(current.onboard.probeOffset * 10.0f) / 10.0f;
   onboard["differential"] = roundf(current.onboard.differential * 10.0f) / 10.0f;

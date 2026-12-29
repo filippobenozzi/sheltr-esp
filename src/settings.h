@@ -169,6 +169,9 @@ constexpr size_t RELAY_COUNT = 2;
 // Rele' e sonda a bordo del Cerebro Remote: ognuno, se si usa, diventa una scheda.
 struct OnboardCfg {
   String relays[RELAY_COUNT] = {"off", "off"};  // off | switch | thermostat (con la sonda)
+  // Dopo un riavvio, o quando torna la corrente: 1 com'era, 0 spento, -1 non ancora scelto.
+  int8_t remember[RELAY_COUNT] = {-1, -1};
+  bool remembers(int relay) const { return relay >= 0 && static_cast<size_t>(relay) < RELAY_COUNT && remember[relay] == 1; }
   bool probe = false;          // la sonda si vede da sola fra i dispositivi
   float probeOffset = 0.0f;    // correzione della sonda, in gradi
   float differential = 0.3f;   // sotto (o sopra) il setpoint di quanto, prima di accendere

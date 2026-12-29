@@ -107,7 +107,8 @@ Zigbee compreso (dalla 0.9.0). Lasciandone uno prima, non succede niente. Funzio
 il display non risponde. Intanto i tasti non comandano il termostato né fanno partire sequenze: per questo la sequenza
 di un tasto parte quando lo si lascia, o dopo mezzo secondo se lo si tiene premuto.
 
-Col riavvio i relè a bordo si aprono; un termostato riprende da solo, un relè **on / off** resta spento.
+Col riavvio i relè a bordo si aprono per qualche secondo; poi quelli con [**Ricorda lo stato**](#ricorda-lo-stato) tornano
+com'erano, gli altri restano spenti.
 
 ## Alimentazione e batteria
 
@@ -316,7 +317,24 @@ Come regola il termostato:
   apre quando la raggiunge; d'estate al contrario;
 - fra una commutazione automatica e l'altra passa almeno **un minuto**; un comando vale subito;
 - se la **sonda non risponde** il relè si apre e resta aperto finché non torna;
-- temperatura scelta, stagione e acceso/spento restano dopo un riavvio. Un relè **on / off** invece riparte **spento**.
+- temperatura scelta e stagione restano sempre, anche senza corrente.
+
+### Ricorda lo stato
+
+Dalla 0.9.8 ogni relè in uso, on / off o termostato, ha l'interruttore **Ricorda lo stato**; c'è anche nel portale, nella
+scheda *ESP* del gateway. Vale per un riavvio e per una mancanza di corrente, anche di giorni:
+
+| | Era acceso | Era spento |
+|---|---|---|
+| **Attivo** | torna acceso (un termostato riprende a regolare) | resta spento |
+| **Non attivo** | riparte spento | resta spento |
+
+Di fabbrica è attivo per un termostato e non attivo per un on / off, com'era prima. Lo stato si scrive quando è fermo da due
+secondi: un **impulso breve**, come quello di un cancello, non resta mai scritto come «acceso». Un riavvio voluto scrive subito
+quello che manca. Cambiando l'uso di un relè si riparte da spento.
+
+> Lascialo spento per i carichi che non devono ripartire da soli quando torna la corrente: pompe, serrature, stufe.
+
 
 Se la sonda è dentro il quadro legge più caldo della stanza: in *Avanzate* c'è la **correzione** in gradi.
 

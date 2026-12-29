@@ -23,14 +23,16 @@ fi
 
 zigbee=boards/zigbee-coordinator/src
 # Da una copia: cosi' gli #include trovano le controfigure in test/stubs.
-mkdir "$work/schedules" "$work/settings" "$work/zigbee_link" "$work/remote"
+mkdir "$work/schedules" "$work/settings" "$work/zigbee_link" "$work/remote" "$work/relays"
 cp src/schedules.* "$work/schedules"
 cp src/settings.* src/json_utils.h src/board_pins.h "$work/settings"
 cp src/zigbee_link.* src/link_codec.* src/protocol.* src/settings.* src/json_utils.h src/board_pins.h "$work/zigbee_link"
 
 cp src/remote_* src/settings.* src/gateway_apply.h src/json_utils.h src/board_pins.h "$work/remote"
 
-names="link orders smtp display panel onboard zigbee schedules settings zigbee_link remote"
+cp src/onboard.* src/onboard_unit.h src/protocol.* src/settings.* src/json_utils.h src/board_pins.h "$work/relays"
+
+names="link orders smtp display panel onboard relays zigbee schedules settings zigbee_link remote"
 sources() {
   case "$1" in
     link) echo "-I src test/link_codec_host_test.cpp src/link_codec.cpp src/link_stream.cpp" ;;
@@ -39,6 +41,7 @@ sources() {
     display) echo "-I src test/display_host_test.cpp src/display_layout.cpp" ;;
     panel) echo "-I src test/panel_host_test.cpp" ;;
     onboard) echo "-I src test/onboard_host_test.cpp" ;;
+    relays) echo "-DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I $work/relays -I test/stubs/onboard -I test/stubs/zigbee -I test/stubs/esp32 -I $json test/relays_host_test.cpp $work/relays/onboard.cpp $work/relays/protocol.cpp $work/relays/settings.cpp" ;;
     zigbee) echo "-I $zigbee test/zigbee_coordinator_host_test.cpp $zigbee/zcl.cpp $zigbee/device.cpp $zigbee/tuya.cpp $zigbee/coordinator.cpp $zigbee/menu.cpp" ;;
     schedules) echo "-I $work/schedules -I test/stubs test/schedules_host_test.cpp $work/schedules/schedules.cpp" ;;
     settings) echo "-DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I $work/settings -I test/stubs/esp32 -I $json test/settings_host_test.cpp $work/settings/settings.cpp" ;;

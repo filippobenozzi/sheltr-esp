@@ -5,6 +5,7 @@
 #if SHELTR_HAS_RELAYS
 
 #include <Preferences.h>
+#include <esp_system.h>
 
 #include "board_io.h"
 #include "devices.h"
@@ -27,15 +28,16 @@ struct Slot {
   int relay;  // -1 = la sonda
   uint8_t address;
   Unit unit;
+  Saver saver;
   bool reachable;
   int reported;
   uint32_t reportedAt;
 };
 
 Slot g_slots[] = {
-    {"relay1", 0, 0, Unit(), false, 0, 0},
-    {"relay2", 1, 0, Unit(), false, 0, 0},
-    {"probe", -1, 0, Unit(), false, 0, 0},
+    {"relay1", 0, 0, Unit(), Saver(), false, 0, 0},
+    {"relay2", 1, 0, Unit(), Saver(), false, 0, 0},
+    {"probe", -1, 0, Unit(), Saver(), false, 0, 0},
 };
 uint32_t g_nextCheck = 0;
 
@@ -55,7 +57,11 @@ Slot *slotAt(uint8_t address) {
   return nullptr;
 }
 
-Unit::Memory recall(const char *key) {
+// Un rele' usato in due modi ha due memorie: acceso come luce non vuol dire termostato acceso.
+String memoryKey(const Slot &slot, Unit::Mode mode) { return String(slot.key) + (mode == Unit::Mode::Switch ? "-sw" : ""); }
+
+Unit::Memory recall(const String &name) {
+  const char *key = name.c_str();
   Unit::Memory memory;
   Preferences prefs;
   if (!prefs.begin(NAMESPACE, true)) return memory;
@@ -65,18 +71,33 @@ Unit::Memory recall(const char *key) {
   return memory;
 }
 
-void remember(const Slot &slot) {
+void remember(Slot &slot) {
   Preferences prefs;
   if (!prefs.begin(NAMESPACE, false)) return;
-  prefs.putBytes(slot.key, &slot.unit.memory(), sizeof(Unit::Memory));
+  const Unit::Memory memory = slot.unit.memory();
+  prefs.putBytes(memoryKey(slot, slot.unit.mode()).c_str(), &memory, sizeof(memory));
   prefs.end();
+  slot.saver.stored(memory);
+}
+
+// Un termostato salva sempre (temperatura e stagione), un on/off solo se deve ricordare.
+bool keeps(const Slot &slot) {
+  const Unit::Mode mode = slot.unit.mode();
+  return mode == Unit::Mode::Thermostat || (mode == Unit::Mode::Switch && cfg::config().onboard.remembers(slot.relay));
+}
+
+// Prima di un riavvio voluto si scrive quello che stava aspettando.
+void saveNow() {
+  for (Slot &slot : g_slots) {
+    if (keeps(slot) && slot.saver.pending(slot.unit.memory())) remember(slot);
+  }
 }
 
 void drive(const Slot &slot) {
   if (slot.relay >= 0) board_io::setRelay(slot.relay, slot.unit.relay());
 }
 
-const __FlashStringHelper *probeError() { return F("La sonda di temperatura non risponde"); }
+String probeError() { return F("La sonda di temperatura non risponde"); }
 
 // Aggiorna lo stato del gateway (e da li' MQTT, portale e display).
 void report(Slot &slot, const Reading &probe) {
@@ -94,11 +115,8 @@ void report(Slot &slot, const Reading &probe) {
   if (protocol::parse(raw, frame)) devices::applyPollFrame(frame);
 }
 
-}  // namespace
-
-void begin() { configChanged(); }
-
-void configChanged() {
+// `powerOn`: si riparte adesso, da quello che c'era prima. Altrimenti e' cambiata la configurazione.
+void setUp(bool powerOn) {
   for (Slot &slot : g_slots) {
     const cfg::Board *board = cfg::findBoardOnboard(slot.key);
     Unit::Mode mode = Unit::Mode::None;
@@ -110,13 +128,25 @@ void configChanged() {
     if (slot.address != 0 && slot.address != address) devices::setBoardOnline(slot.address, false, "");
     slot.address = address;
     if (mode != slot.unit.mode()) {
+      const Unit::Memory saved = recall(memoryKey(slot, mode));
+      slot.saver.stored(saved);
       // Cambiando funzione il rele' si apre: un termostato ricomincia da cio' che ricordava.
-      slot.unit.setMode(mode, mode == Unit::Mode::Thermostat ? recall(slot.key) : Unit::Memory());
+      slot.unit.setMode(mode, powerOn ? startFrom(mode, saved, slot.relay >= 0 && cfg::config().onboard.remembers(slot.relay))
+                              : mode == Unit::Mode::Thermostat ? saved : Unit::Memory());
       drive(slot);
     }
     if (mode != Unit::Mode::None) report(slot, reading());
   }
 }
+
+}  // namespace
+
+void begin() {
+  setUp(true);
+  esp_register_shutdown_handler(saveNow);
+}
+
+void configChanged() { setUp(false); }
 
 void loop() {
   const uint32_t now = millis();
@@ -126,6 +156,7 @@ void loop() {
   const Reading probe = reading();
   const int differential = static_cast<int>(lroundf(cfg::config().onboard.differential * 10.0f));
   for (Slot &slot : g_slots) {
+    if (keeps(slot) && slot.saver.due(slot.unit.memory(), now)) remember(slot);
     const Unit::Mode mode = slot.unit.mode();
     if (mode != Unit::Mode::Thermostat && mode != Unit::Mode::Probe) continue;
     const bool switched = slot.unit.regulate(probe, differential, now);
@@ -159,12 +190,10 @@ SheltrBus::Result transact(const uint8_t *raw, bool waitResponse) {
     }
     protocol::build(request.address, protocol::CMD_POLL, g, protocol::G_LEN, reply);
   } else {
-    bool changed = false;
-    if (!slot->unit.command(request.command, request.g, changed)) {
+    if (!slot->unit.command(request.command, request.g)) {
       result.error = slot->relay < 0 ? F("È una sonda: misura soltanto") : F("Comando non previsto per questo relè");
       return result;
     }
-    if (changed) remember(*slot);
     // Un termostato decide subito: chi ha appena alzato la temperatura vede scattare il rele'.
     slot->unit.regulate(reading(), static_cast<int>(lroundf(cfg::config().onboard.differential * 10.0f)), millis());
     drive(*slot);

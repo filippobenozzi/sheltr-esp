@@ -268,6 +268,7 @@
   .field { margin-bottom: 0.75rem; }
   .fields { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
   .switch { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+  .seg + .switch { margin-top: 0.75rem; }
   .switch input, td input[type="checkbox"] { flex-shrink: 0; width: 1rem; height: 1rem; margin: 0; accent-color: var(--text); }
   .switch label { margin: 0; letter-spacing: 0; font-size: 0.875rem; color: var(--text); }
 
@@ -586,6 +587,7 @@
               <button data-value="switch">On / off</button>
               <button data-value="thermostat">Termostato</button>
             </div>
+            <div class="switch hidden" id="row-relay1-remember"><input id="cfg-relay1-remember" type="checkbox" /><label for="cfg-relay1-remember">Ricorda lo stato</label></div>
             <div id="board-relay1"></div>
           </div>
           <div class="board" id="box-relay2">
@@ -595,8 +597,10 @@
               <button data-value="switch">On / off</button>
               <button data-value="thermostat">Termostato</button>
             </div>
+            <div class="switch hidden" id="row-relay2-remember"><input id="cfg-relay2-remember" type="checkbox" /><label for="cfg-relay2-remember">Ricorda lo stato</label></div>
             <div id="board-relay2"></div>
           </div>
+          <p class="muted" id="onboard-remember-hint" style="margin:0 0 0.75rem"><strong>Ricorda lo stato</strong>: dopo un riavvio o una mancanza di corrente, anche di giorni, torna acceso o spento com'era. Senza, riparte spento.</p>
           <p class="muted" id="onboard-thermostat-hint" style="margin:0 0 0.75rem">Il termostato chiude il relè con la temperatura della sonda. Se la sonda non risponde il relè resta aperto.</p>
           <div class="board" id="box-probe">
             <div class="board-head"><span class="addr hidden" id="address-probe"></span><strong>Sonda</strong><span class="spacer"></span><span class="chip"><span class="dot" id="probe-dot"></span><span id="probe-state">…</span></span></div>
@@ -2502,6 +2506,7 @@
     const onboard = config.onboard || {};
     setSeg("cfg-relay1", onboard.relay1 || "off");
     setSeg("cfg-relay2", onboard.relay2 || "off");
+    for (const relay of ["relay1", "relay2"]) $("cfg-" + relay + "-remember").checked = remembersState(relay, segValue("cfg-" + relay));
     $("cfg-probe").checked = Boolean(onboard.probe);
     $("cfg-probe-offset").value = onboard.probeOffset || 0;
     $("cfg-differential").value = onboard.differential || 0.3;
@@ -2564,6 +2569,13 @@
     updateSaveBar();
   }
 
+  // Appena scelto l'uso di un relè: di suo un termostato ricorda e un on/off no, come nel firmware.
+  function remembersState(relay, mode) {
+    const saved = (state.config && state.config.onboard) || {};
+    const chosen = saved[relay + "Remember"];
+    return mode === saved[relay] && typeof chosen === "boolean" ? chosen : mode === "thermostat";
+  }
+
   // Campi che hanno senso solo se la loro voce è attiva.
   function updateDependent() {
     $("mqtt-fields").classList.toggle("hidden", !$("cfg-mqtt-enabled").checked);
@@ -2571,6 +2583,8 @@
     $("static-fields").classList.toggle("hidden", $("cfg-dhcp").checked);
     $("rtc-fields").classList.toggle("hidden", !$("cfg-rtc-enabled").checked);
     $("row-power-notify").classList.toggle("hidden", !$("cfg-power-battery").checked);
+    for (const relay of ["relay1", "relay2"]) $("row-" + relay + "-remember").classList.toggle("hidden", (segValue("cfg-" + relay) || "off") === "off");
+    $("onboard-remember-hint").classList.toggle("hidden", (segValue("cfg-relay1") || "off") === "off" && (segValue("cfg-relay2") || "off") === "off");
     $("onboard-thermostat-hint").classList.toggle("hidden", segValue("cfg-relay1") !== "thermostat" && segValue("cfg-relay2") !== "thermostat");
     renderOnboardAddresses();
     for (const field of document.querySelectorAll(".auth-field")) field.classList.toggle("hidden", !$("cfg-auth-enabled").checked);
@@ -2839,6 +2853,9 @@
       onboard: {
         relay1: segValue("cfg-relay1") || "off",
         relay2: segValue("cfg-relay2") || "off",
+        // JSON.stringify salta i campi undefined: un relè non usato non ha niente da ricordare.
+        relay1Remember: (segValue("cfg-relay1") || "off") === "off" ? undefined : $("cfg-relay1-remember").checked,
+        relay2Remember: (segValue("cfg-relay2") || "off") === "off" ? undefined : $("cfg-relay2-remember").checked,
         probe: $("cfg-probe").checked,
         probeOffset: number("cfg-probe-offset"),
         differential: number("cfg-differential") || 0.3,
@@ -3824,8 +3841,12 @@
     bindSeg("cfg-theme", saveTheme);
     bindSeg("cfg-cloud-transport", updateCloudForm);
     bindSeg("cfg-display-mode", updateDisplayChoice);
-    bindSeg("cfg-relay1", updateDependent);
-    bindSeg("cfg-relay2", updateDependent);
+    for (const relay of ["relay1", "relay2"]) {
+      bindSeg("cfg-" + relay, (mode) => {
+        $("cfg-" + relay + "-remember").checked = remembersState(relay, mode);
+        updateDependent();
+      });
+    }
     $("panel-cloud").addEventListener("input", updateCloudForm);
     $("cfg-cloud-host").addEventListener("keydown", (event) => { if (event.key === "Enter") connectCloud(); });
     $("btn-cloud-connect").addEventListener("click", connectCloud);

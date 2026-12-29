@@ -22,11 +22,12 @@ class Unit {
  public:
   enum class Mode : uint8_t { None, Switch, Thermostat, Probe };
 
-  // Cio' che un termostato ricorda anche senza corrente.
+  // Cio' che si ricorda anche senza corrente. Di un rele' acceso/spento conta solo `on`.
   struct Memory {
     int16_t setpoint = 210;
     bool on = false;
     bool summer = false;
+    bool operator==(const Memory &other) const { return setpoint == other.setpoint && on == other.on && summer == other.summer; }
   };
 
   static constexpr uint8_t SEASON_BIT = 0x10;
@@ -43,26 +44,27 @@ class Unit {
     mode_ = mode;
     memory_ = memory;
     if (memory_.setpoint < MIN_SETPOINT || memory_.setpoint > MAX_SETPOINT) memory_.setpoint = Memory().setpoint;
-    relay_ = false;
+    relay_ = mode == Mode::Switch && memory_.on;  // un termostato decide con la sonda
     commanded_ = true;
     switchedAt_ = 0;
   }
 
-  // Esegue un comando del bus. false = questa scheda non lo prevede. `changed`: la memoria va salvata.
-  bool command(uint8_t code, const uint8_t *g, bool &changed) {
-    changed = false;
+  // Esegue un comando del bus. false = questa scheda non lo prevede.
+  bool command(uint8_t code, const uint8_t *g) {
     if (mode_ == Mode::Switch) {
       if (code != 0x51 && code != 0x57) return false;  // canale 1, o tutti
       switch (g[0]) {
-        case 0x41: relay_ = true; return true;
-        case 0x53: relay_ = false; return true;
+        case 0x41: relay_ = true; break;
+        case 0x53: relay_ = false; break;
         case 0x54:
         case 0x55:
           if (code == 0x57) return false;
           relay_ = !relay_;
-          return true;
+          break;
         default: return false;
       }
+      memory_.on = relay_;
+      return true;
     }
     if (mode_ != Mode::Thermostat) return false;
     Memory next = memory_;
@@ -75,9 +77,8 @@ class Unit {
     } else {
       return false;
     }
-    changed = next.on != memory_.on || next.setpoint != memory_.setpoint || next.summer != memory_.summer;
+    commanded_ = commanded_ || !(next == memory_);
     memory_ = next;
-    commanded_ = commanded_ || changed;
     return true;
   }
 
@@ -131,6 +132,45 @@ class Unit {
   bool relay_ = false;
   bool commanded_ = false;  // appena regolato: si agisce subito
   uint32_t switchedAt_ = 0;
+};
+
+// Da cosa si riparte quando torna la corrente. Chi non ricorda resta spento; un termostato tiene
+// comunque temperatura e stagione, per quando lo si riaccende.
+inline Unit::Memory startFrom(Unit::Mode mode, Unit::Memory saved, bool remember) {
+  if (mode != Unit::Mode::Switch && mode != Unit::Mode::Thermostat) return Unit::Memory();
+  if (!remember) saved.on = false;
+  return saved;
+}
+
+// Quando scrivere la memoria: solo se e' diversa da quella scritta, e ferma da un attimo. La
+// flash non si consuma, e un impulso breve (un cancello) non resta scritto come "acceso".
+class Saver {
+ public:
+  static constexpr uint32_t SETTLE_MS = 2000;
+
+  void stored(const Unit::Memory &memory) {
+    stored_ = seen_ = memory;
+    waiting_ = false;
+  }
+  bool pending(const Unit::Memory &memory) const { return !(memory == stored_); }
+  bool due(const Unit::Memory &memory, uint32_t now) {
+    if (!pending(memory)) {
+      waiting_ = false;
+      return false;
+    }
+    if (!waiting_ || !(memory == seen_)) {
+      waiting_ = true;
+      seen_ = memory;
+      since_ = now;
+    }
+    return now - since_ >= SETTLE_MS;
+  }
+
+ private:
+  Unit::Memory stored_;
+  Unit::Memory seen_;
+  bool waiting_ = false;
+  uint32_t since_ = 0;
 };
 
 }  // namespace onboard

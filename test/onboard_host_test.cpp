@@ -6,6 +6,7 @@
 #include "version.h"
 
 using onboard::Reading;
+using onboard::startFrom;
 using onboard::Unit;
 
 static int g_checks = 0;
@@ -27,8 +28,7 @@ static Reading at(int tenths) {
 
 static bool send(Unit &unit, uint8_t code, uint8_t g1, uint8_t g2 = 0) {
   const uint8_t g[10] = {g1, g2};
-  bool changed = false;
-  return unit.command(code, g, changed);
+  return unit.command(code, g);
 }
 
 static void onOff() {
@@ -46,6 +46,12 @@ static void onOff() {
   check("ha un canale solo, e non e' un termostato",
         !send(unit, 0x52, 0x41) && !send(unit, 0x5A, 21, 0) && !send(unit, 0x6B, 1) && !send(unit, 0x51, 0x00) && !unit.relay());
   check("la temperatura non lo muove", !unit.regulate(at(50), 3, 1000) && !unit.relay());
+  check("da ricordare", !unit.memory().on && send(unit, 0x51, 0x41) && unit.memory().on);
+  Unit again;
+  again.setMode(Unit::Mode::Switch, startFrom(Unit::Mode::Switch, unit.memory(), true));
+  check("riparte acceso", again.relay());
+  again.setMode(Unit::Mode::Switch, startFrom(Unit::Mode::Switch, unit.memory(), false));
+  check("o spento, se non deve ricordare", !again.relay());
 }
 
 static void winter() {

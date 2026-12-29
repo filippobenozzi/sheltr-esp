@@ -131,6 +131,8 @@ int main() {
   check(by("relay1") && by("relay1")->kind == "light" && by("relay1")->address == 251 && by("relay1")->channels.size() == 1, "rele' 1 acceso/spento");
   check(by("relay2")->kind == "thermostat" && by("relay2")->address == 252 && by("probe")->kind == "thermostat" && by("probe")->address == 253, "rele' 2 termostato, sonda");
   check(cfg::config().onboard.probeOffset == -1.5f && cfg::config().onboard.differential == 0.5f, "correzione e differenziale");
+  check(!cfg::config().onboard.remembers(0) && cfg::config().onboard.remembers(1), "di fabbrica ricorda solo il termostato");
+  local_apply(R"({"onboard":{"relay1Remember":true,"relay2Remember":false}})");
   const String relayId = by("relay1")->id;
   by("relay1")->channels[0].room = "Garage";
   by("relay1")->channels[0].profile.enabled = true;
@@ -138,6 +140,7 @@ int main() {
   cfg::config() = cfg::Config();
   cfg::begin();
   check(by("relay1") && by("relay1")->id == relayId && by("relay1")->channels[0].room == "Garage" && by("relay1")->channels[0].profile.enabled, "riletti uguali");
+  check(cfg::config().onboard.remembers(0) && !cfg::config().onboard.remembers(1), "e la scelta di ricordare lo stato");
   // Il portale li rinomina, ma non ne inventa e non li toglie.
   check(apply((std::string(R"({"revision":113,"channels":[],"boards":[{"id":")") + relayId.c_str() +
                R"(","name":"Cancello","address":251,"kind":"light","onboard":"relay1","channels":[{"channel":1,"name":"Cancello","room":"Cortile"}]}]})").c_str()), "rinominato dal portale");
