@@ -25,7 +25,7 @@ namespace {
 
 constexpr uint32_t BAUD = 115200;
 constexpr uint32_t COMMAND_TIMEOUT_MS = 3500;  // il coordinatore risponde entro 2,5 s
-constexpr uint32_t POLL_TIMEOUT_MS = 600;      // lo stato ce l'ha gia' in memoria
+constexpr uint32_t POLL_TIMEOUT_MS = 1000;     // lo va a chiedere al dispositivo, per 0,4 s al massimo
 constexpr uint32_t HELLO_INTERVAL_MS = 3000;
 constexpr uint32_t SILENCE_MS = 30000;  // il coordinatore si fa sentire ogni 10 s
 constexpr uint32_t SAVE_DELAY_MS = 2000;
@@ -76,6 +76,7 @@ struct Info {
   uint8_t channel = 0;
   String pan;
   uint32_t uptime = 0;
+  String antenna;  // internal | external; vuoto = coordinatore fino alla 0.9.4, non si sceglie
 };
 
 // Risposta attesa durante una transazione.
@@ -342,6 +343,7 @@ void handleInfo(JsonDocument &doc) {
   g_info.state = state;
   g_info.channel = doc["channel"] | 0;
   g_info.pan = doc["pan"] | "";
+  g_info.antenna = doc["antenna"] | "";
   g_info.uptime = uptime;
   const uint16_t open = doc["open"] | 0;
   g_pairing = open > 0;
@@ -429,7 +431,9 @@ void handleFrame(const std::string &payload) {
     return;
   }
   if (frame.command == protocol::CMD_POLL) {
-    if (cfg::isZigbeeAddress(frame.address)) devices::applyPollFrame(frame);
+    if (!cfg::isZigbeeAddress(frame.address)) return;
+    const uint32_t before = devices::stateRevision();
+    if (devices::applyPollFrame(frame)) mqtt::publishPolled(frame, before);
   } else if (frame.command == 0xAA) {
     // Un tasto o un sensore Zigbee ha attivato uno scenario: vale come se arrivasse dal
     // bus, e lo si ripete sul bus per le schede che hanno quella lista.
@@ -775,6 +779,26 @@ bool reset(String &error) {
   return true;
 }
 
+bool setAntenna(const String &antenna, String &error) {
+  if (g_serial == nullptr || g_info.state == "offline") {
+    error = F("Il coordinatore Zigbee non risponde");
+    return false;
+  }
+  if (!g_info.antenna.length()) {
+    error = F("Aggiorna prima il coordinatore Zigbee, dalla sua USB");
+    return false;
+  }
+  if (antenna != "internal" && antenna != "external") {
+    error = F("Antenna non valida (internal, external)");
+    return false;
+  }
+  JsonDocument doc;
+  doc["antenna"] = antenna;
+  sendJson("radio", doc);
+  g_info.antenna = antenna;  // lo confermera' il suo prossimo messaggio
+  return true;
+}
+
 void restart() {
   if (g_serial == nullptr) return;
   JsonDocument doc;
@@ -809,6 +833,7 @@ void statusJson(JsonObject out) {
   out["channel"] = g_info.channel;
   out["pan"] = g_info.pan;
   out["uptime"] = g_info.uptime;
+  if (g_info.antenna.length()) out["antenna"] = g_info.antenna;
   out["pairing"] = pairingLeft();
   out["lastJoined"] = g_lastJoined;
   out["crcErrors"] = g_decoder.crcErrors();
@@ -882,6 +907,7 @@ bool configure(const String &, JsonObjectConst, String &error) { return unavaila
 bool retry(const String &, String &error) { return unavailable(error); }
 bool remove(const String &, String &error) { return unavailable(error); }
 bool reset(String &error) { return unavailable(error); }
+bool setAntenna(const String &, String &error) { return unavailable(error); }
 void restart() {}
 bool checkBoards(JsonObjectConst, String &) { return true; }
 void configChanged() {}

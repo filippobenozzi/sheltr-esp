@@ -835,6 +835,12 @@ void publishStates() {
   g_publishedRevision = devices::stateRevision();
 }
 
+void publishPolled(const protocol::Frame &frame, uint32_t before) {
+  if (!cloudReady()) return;  // ci pensera' la pubblicazione completa, alla connessione
+  publishFrameToCloud(frame.raw);
+  if (g_cloudPublishedRevision == before) g_cloudPublishedRevision = devices::stateRevision();
+}
+
 void publishConfig() { publishCloudConfig(); }
 
 void publishEvent(const String &payload) { cloudlink::send("event", payload); }

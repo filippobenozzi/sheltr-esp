@@ -572,7 +572,7 @@ Change applyAttributes(Device &device, uint8_t endpoint, uint16_t cluster,
           state.temperature = static_cast<int16_t>(value);
           state.hasTemperature = true;
         } else if (item.id == 0x0008) {
-          state.heating = value > 0;
+          if (!state.hasRunning) state.heating = value > 0;
         } else if (item.id == 0x0011) {
           state.coolSetpoint = static_cast<int16_t>(value);
         } else if (item.id == 0x0012) {
@@ -586,6 +586,7 @@ Change applyAttributes(Device &device, uint8_t endpoint, uint16_t cluster,
           if (value == MODE_HEAT) device.summer = false;
         } else if (item.id == 0x0029) {
           state.heating = (value & 0x03) != 0;  // caldo o freddo in corso
+          state.hasRunning = true;
         }
         break;
       case CL_TEMPERATURE:
@@ -814,6 +815,11 @@ std::vector<Reporting> reportsFor(uint16_t cluster) {
     case CL_METERING: return {{0x0400, T_S24, 5, 300, 10}};
     default: return {};
   }
+}
+
+std::vector<Reporting> extraReportsFor(uint16_t cluster) {
+  if (cluster != CL_THERMOSTAT) return {};
+  return {{0x0029, T_MAP16, 1, 600, 0}, {0x0008, T_U8, 10, 600, 5}};  // sta scaldando, e quanto
 }
 
 }  // namespace zb

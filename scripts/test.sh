@@ -36,7 +36,7 @@ sources() {
     display) echo "-I src test/display_host_test.cpp src/display_layout.cpp" ;;
     panel) echo "-I src test/panel_host_test.cpp" ;;
     onboard) echo "-I src test/onboard_host_test.cpp" ;;
-    zigbee) echo "-I $zigbee test/zigbee_coordinator_host_test.cpp $zigbee/zcl.cpp $zigbee/device.cpp $zigbee/tuya.cpp $zigbee/coordinator.cpp" ;;
+    zigbee) echo "-I $zigbee test/zigbee_coordinator_host_test.cpp $zigbee/zcl.cpp $zigbee/device.cpp $zigbee/tuya.cpp $zigbee/coordinator.cpp $zigbee/menu.cpp" ;;
     schedules) echo "-I $work/schedules -I test/stubs test/schedules_host_test.cpp $work/schedules/schedules.cpp" ;;
     settings) echo "-DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I $work/settings -I test/stubs/esp32 -I $json test/settings_host_test.cpp $work/settings/settings.cpp" ;;
     zigbee_link) echo "-DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I $work/zigbee_link -I test/stubs/zigbee -I test/stubs/esp32 -I $json test/zigbee_link_host_test.cpp $work/zigbee_link/zigbee_link.cpp $work/zigbee_link/link_codec.cpp $work/zigbee_link/protocol.cpp $work/zigbee_link/settings.cpp" ;;

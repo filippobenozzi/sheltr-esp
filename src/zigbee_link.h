@@ -57,6 +57,8 @@ bool retry(const String &ieee, String &error);
 // riabbinandolo.
 bool remove(const String &ieee, String &error);
 bool reset(String &error);  // rifa' la rete da zero
+// "internal" o "external". Vale subito e la ricorda il coordinatore.
+bool setAntenna(const String &antenna, String &error);
 void restart();             // riavvia anche il coordinatore, prima di riavviare il gateway
 
 // Indirizzi delle schede vere in un documento di configurazione contro quelli Zigbee.

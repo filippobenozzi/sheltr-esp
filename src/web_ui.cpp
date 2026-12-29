@@ -1252,6 +1252,14 @@ void handleZigbeeRemove() {
   sendZigbeeResult(zigbee::remove(bodyString(body, "ieee"), error), error);
 }
 
+void handleZigbeeAntenna() {
+  if (!requireSystem()) return;
+  JsonDocument body(&SpiRamAllocator::instance());
+  if (!readBody(body)) return;
+  String error;
+  sendZigbeeResult(zigbee::setAntenna(bodyString(body, "antenna"), error), error);
+}
+
 // Rifare la rete scollega tutti i dispositivi.
 void handleZigbeeReset() {
   if (!requireSystem()) return;
@@ -1351,6 +1359,7 @@ void registerRoutes() {
   g_server.on("/api/zigbee/device", HTTP_POST, handleZigbeeDevice);
   g_server.on("/api/zigbee/retry", HTTP_POST, handleZigbeeRetry);
   g_server.on("/api/zigbee/remove", HTTP_POST, handleZigbeeRemove);
+  g_server.on("/api/zigbee/antenna", HTTP_POST, handleZigbeeAntenna);
   g_server.on("/api/zigbee/reset", HTTP_POST, handleZigbeeReset);
 
   g_server.on("/api/sequences", HTTP_GET, handleSequences);

@@ -188,8 +188,13 @@ davvero una presa regolabile. Prima della 0.9.4 quelle finivano fra i dimmer: ag
 aggiorna solo dalla sua USB, si riconoscono da sole. Il nome che avevano già resta.
 
 I comandi arrivano da ovunque: interfaccia, Home Assistant, portale, sequenze, profili orari e anche dal
-**bus RS485**, dove il gateway risponde per conto dei dispositivi Zigbee. Un comando risulta confermato
-solo quando il dispositivo ha risposto.
+**bus RS485**, dove il gateway risponde per conto dei dispositivi Zigbee.
+
+**Conferma e polling** (dalla 0.9.5). Un comando risulta confermato quando il dispositivo lo conferma, oppure quando il suo
+stato è quello richiesto: non tutti mandano la conferma, quindi dopo 0,4 secondi il coordinatore lo rilegge, fino a tre
+volte. Se entro 2,5 secondi non risulta eseguito, il comando è fallito. Il polling (`0x40`) non risponde a memoria: chiede lo
+stato al dispositivo e risponde al massimo in 0,4 secondi. Fanno eccezione i dispositivi a batteria, che dormono, i Tuya, che
+raccontano da soli ogni cambiamento, e le tapparelle, che nel polling non hanno uno stato.
 
 Un pulsante o un sensore non ha indirizzo: quando scatta manda sul bus lo scenario `AAnn` impostato e fa
 partire le sequenze con lo stesso «Comando bus».
@@ -225,15 +230,46 @@ risponde subito al gateway e cura la consegna per conto suo:
   momento non gli si invia niente: il BOT-R9V, se disturbato, può riavviarsi in continuazione. Un comando dato
   allora parte appena ha finito, al massimo dopo un minuto o poco più;
 - se si riavvia più di tre volte in dieci minuti lo si lascia tranquillo per cinque;
-- le ultime letture sono salvate, così dopo un'interruzione di corrente si vedono subito.
+- le ultime letture sono salvate, così dopo un'interruzione di corrente si vedono subito. Dalla 0.9.5 anche se **stava
+  scaldando**: circa un minuto dopo il riavvio gli si chiede com'è adesso, e se in dieci minuti non lo dice risulta fermo.
 
-Per provare il collegamento senza cambiare niente, apri la console USB dello XIAO (115200 baud) e premi `p`: a
+Per provare il collegamento senza cambiare niente usa **Prova di consegna** nel [menu seriale](#menu-seriale): a
 ogni termostato a batteria viene riscritto il setpoint che ha già, e la console dice dopo quanti millisecondi e
 quanti invii ha confermato.
 
 Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il suo nome e i dati che invia
 (per esempio `1=1 16=205 24=198`): di solito bastano per aggiungerlo. Gli altri dispositivi Tuya proprietari
 (tapparelle, sensori, interruttori `TS0601`) non sono ancora supportati.
+
+### Antenna
+
+Lo XIAO ESP32-C6 ha un'antenna sulla scheda e un connettore per una esterna. Si sceglie in *Sistema → Rete Zigbee → Antenna*
+o dal menu seriale. Vale subito, senza riavviare, e resta anche rifacendo la rete. Prima di scegliere **Esterna** collega
+l'antenna: senza, i dispositivi si perdono. Per confrontarle guarda il segnale dei dispositivi (da 0 a 255).
+
+### Menu seriale
+
+Collega la USB dello XIAO al computer e apri la porta con un terminale seriale a **115200 baud**, per esempio:
+
+```bash
+pio device monitor -b 115200
+```
+
+All'inizio scorrono i messaggi dei dispositivi. Un tasto apre il menu:
+
+| Tasto | Cosa fa |
+|---|---|
+| 1 | dispositivi: indirizzo, modello, segnale e stato attuale |
+| 2 | apre il pairing per 3 minuti, o lo chiude |
+| 3 | antenna interna o esterna |
+| 4 | rilegge lo stato di tutti |
+| 5 | prova di consegna ai termostati a batteria |
+| 6 | toglie un dispositivo (chiede conferma) |
+| 7 | torna ai messaggi dal vivo |
+| 8 | riavvia il coordinatore |
+| 9 | rifà la rete da zero (chiede di scrivere `CANCELLA`) |
+
+Esc annulla. Dopo tre minuti senza toccarlo il menu si chiude da solo.
 
 ### Limiti
 

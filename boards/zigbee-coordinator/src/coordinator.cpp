@@ -15,6 +15,13 @@ constexpr uint32_t MESSAGE_TIMEOUT_MS = 4000;
 constexpr uint8_t STEP_ATTEMPTS = 3;
 constexpr uint32_t COMMAND_TIMEOUT_MS = 2500;
 constexpr uint32_t PULSE_OFF_MS = 500;
+constexpr int SETPOINT_STEP = 30;  // chi va a mezzi gradi arrotonda al massimo di un quarto
+// Non tutti confermano i comandi, e non tutti raccontano quando cambiano: si va a leggere.
+constexpr uint32_t CONFIRM_READ_MS = 400;
+constexpr uint32_t CONFIRM_REPEAT_MS = 700;
+constexpr uint32_t READ_TIMEOUT_MS = 600;
+constexpr uint32_t POLL_READ_MS = 400;  // i gateway fino alla 0.9.4 aspettano il polling 600 ms
+constexpr uint32_t FRESH_MS = 3000;     // appena confermato: il polling risponde a memoria
 constexpr uint32_t SILENCE_MS = 5UL * 60UL * 1000UL;          // poi si chiede "ci sei?"
 constexpr uint32_t PROBE_INTERVAL_MS = 15000;
 constexpr uint32_t OFFLINE_PROBE_MS = 60000;
@@ -35,6 +42,11 @@ constexpr uint32_t PARCEL_AWAKE_MS = 3000;    // appena parla e' sveglio: si rip
 constexpr uint32_t PARCEL_EXPIRES_MS = 15UL * 60UL * 1000UL;
 constexpr uint8_t PARCEL_REFUSALS = 3;
 constexpr uint32_t QUERY_RETRY_MS = 20000;
+// Termostato standard a batteria: ogni quanto rileggere se sta scaldando, quando si fa vivo.
+constexpr uint32_t CLIMATE_READ_MS = 10UL * 60UL * 1000UL;
+constexpr uint32_t CLIMATE_RETRY_MS = 60000;
+constexpr uint8_t CLIMATE_ATTEMPTS = 5;
+constexpr uint32_t ASSUMED_MS = 10UL * 60UL * 1000UL;  // poi un ricordo mai confermato non vale piu'
 constexpr uint32_t SLEEPY_QUERY_RETRY_MS = 60000;
 
 // Tuya a batteria: quando si puo' parlare. Dopo un rientro in rete raccontano tutto da soli.
@@ -52,8 +64,10 @@ constexpr uint32_t RETURNS_WINDOW_MS = 10UL * 60UL * 1000UL;
 constexpr uint8_t RETURNS_MAX = 3;
 constexpr uint32_t STATUS_REPEAT_MS = 5000;
 
-constexpr uint8_t TOLD_POWER = 1, TOLD_SETPOINT = 2, TOLD_TEMPERATURE = 4, TOLD_ALL = 7;
+constexpr uint8_t TOLD_POWER = 1, TOLD_SETPOINT = 2, TOLD_TEMPERATURE = 4, TOLD_HEATING = 8,
+                  TOLD_ALL = 15;
 constexpr uint8_t QUERY_ATTEMPTS = 5;
+constexpr uint8_t QUERY_ATTEMPTS_AWAKE = 10;  // oltre le prime, solo quando si fa vivo
 constexpr uint8_t MAX_REVIVALS = 5;
 constexpr uint8_t JOIN_WINDOW_S = 60;
 constexpr size_t MAX_PENDING = 24;
@@ -73,8 +87,20 @@ uint8_t toldBy(const Device &device, const std::vector<tuya::Datapoint> &items) 
     if (item.id == device.tuyaMap->power) told |= TOLD_POWER;
     if (item.id == device.tuyaMap->setpoint) told |= TOLD_SETPOINT;
     if (item.id == device.tuyaMap->temperature) told |= TOLD_TEMPERATURE;
+    if (item.id == device.tuyaMap->heating) told |= TOLD_HEATING;
   }
   return told;
+}
+
+// Ha raccontato tutto quello che serve? Anche se sta scaldando, per i modelli che lo dicono.
+bool toldEverything(const Device &device, uint8_t told) {
+  const uint8_t need =
+      device.tuyaMap != nullptr && device.tuyaMap->heating == 0 ? TOLD_ALL & ~TOLD_HEATING : TOLD_ALL;
+  return (told & need) == need;
+}
+
+bool standardThermostat(const Device &device) {
+  return device.kind == Kind::Thermostat && device.tuyaEndpoint() == 0;
 }
 
 void appendBigEndian(Bytes &out, uint32_t value) {
@@ -176,6 +202,10 @@ void Coordinator::restore(std::vector<Device> devices, uint32_t now) {
         now + delay + (item.ready && !item.sleepy() ? QUERY_RETRY_MS : 0);
     // Se la corrente e' mancata anche qui, fra poco rientra in rete.
     if (item.delicate()) startRecount(item, RECOUNT_HOLD_MS);
+    if (item.state.heating) {
+      presence(item.ieee).assumed = true;
+      presence(item.ieee).assumedAt = now;
+    }
     delay += 300;
   }
   // Chi prima era sconosciuto e ora e' in tabella (firmware aggiornato) si riconosce da solo.
@@ -413,6 +443,10 @@ void Coordinator::planSetup(Interview &current, const Device &target) {
       if (!reports.empty()) {
         add(SetupAction::Type::Message, item.id, cluster, configureReporting(0, reports));
       }
+      const std::vector<Reporting> extra = extraReportsFor(cluster);
+      if (!extra.empty()) {
+        add(SetupAction::Type::Message, item.id, cluster, configureReporting(0, extra));
+      }
     }
     for (uint16_t cluster : BIND_CLIENT) {
       if (item.hasOut(cluster)) add(SetupAction::Type::Bind, item.id, cluster);
@@ -574,7 +608,20 @@ void Coordinator::onMessage(uint16_t shortAddress, uint8_t endpoint, uint16_t cl
       const std::vector<Attribute> attributes = header.command == CMD_REPORT
                                                     ? parseReport(payload, size)
                                                     : parseReadResponse(payload, size);
+      const bool heating = target->state.heating;
       const Change change = applyAttributes(*target, endpoint, cluster, attributes);
+      if (header.command == CMD_READ_RESPONSE) {
+        presence(ieee).reads = true;
+        if (cluster == CL_ONOFF || cluster == CL_LEVEL || cluster == CL_THERMOSTAT) {
+          presence(ieee).known = true;
+          presence(ieee).knownAt = now_;
+        }
+      }
+      if (cluster == CL_THERMOSTAT && std::any_of(attributes.begin(), attributes.end(), [](const Attribute &item) {
+            return item.numeric && (item.id == 0x0008 || item.id == 0x0029);
+          })) {
+        heardClimate(*target, heating);
+      }
       Interview *current = interview(ieee);
       const bool reading = current != nullptr && !current->failed &&
                            (current->step == Step::Identity ||
@@ -585,6 +632,16 @@ void Coordinator::onMessage(uint16_t shortAddress, uint8_t endpoint, uint16_t cl
         return;
       }
       if (target->ready) apply(*target, change);
+      confirmByState(ieee, endpoint, cluster);
+      if (header.command == CMD_READ_RESPONSE) onReadAnswered(ieee, header.sequence);
+      // Standard a batteria: adesso e' sveglio, e se sta scaldando non tutti lo raccontano.
+      Presence &watch = presence(ieee);
+      if (target->ready && target->sleepy() && standardThermostat(*target) &&
+          header.command == CMD_REPORT && (!watch.known || now_ - watch.knownAt >= CLIMATE_READ_MS) &&
+          (watch.askedAt == 0 || now_ - watch.askedAt >= CLIMATE_RETRY_MS) && !waitingFor(ieee)) {
+        watch.askedAt = now_;
+        readState(*target, false);
+      }
       break;
     }
     case CMD_DEFAULT_RESPONSE:
@@ -638,6 +695,124 @@ void Coordinator::onSequenceResult(const Ieee &ieee, uint8_t sequence, uint8_t s
     else giveUp(i, "ha rifiutato il comando");
     return;
   }
+  onReadAnswered(ieee, sequence);  // una lettura rifiutata e' comunque una risposta
+}
+
+// ------------------------------------------------------------ lo stato vero
+
+bool Coordinator::readState(const Device &target, bool reply, const std::vector<uint8_t> *endpoints) {
+  if (target.shortAddress == 0xFFFF) return false;
+  Reading item;
+  item.ieee = target.ieee;
+  item.reply = reply;
+  item.deadline = now_ + (reply ? POLL_READ_MS : READ_TIMEOUT_MS);
+  for (const uint8_t id : endpoints != nullptr ? *endpoints : target.channels) {
+    const Endpoint *endpoint = target.endpoint(id);
+    if (endpoint == nullptr) continue;
+    for (uint16_t cluster : {CL_ONOFF, CL_LEVEL, CL_WINDOW, CL_THERMOSTAT}) {
+      if (!endpoint->hasIn(cluster)) continue;
+      // Il livello di una presa o di una luce che si accende soltanto non interessa.
+      if (cluster == CL_LEVEL && target.kind != Kind::Dimmer) continue;
+      if (cluster == CL_WINDOW ? target.kind != Kind::Shutter
+                               : (cluster == CL_THERMOSTAT) != (target.kind == Kind::Thermostat)) {
+        continue;
+      }
+      const uint8_t sequence = nextSequence();
+      item.waits.push_back(sequence);
+      radio_.send(target.shortAddress, id, cluster, readAttributes(sequence, stateAttributes(cluster)));
+    }
+  }
+  if (item.waits.empty()) return false;
+  readings_.push_back(item);
+  return true;
+}
+
+// Al polling si va a chiedere a chi e' sempre in ascolto e finora ha risposto. I Tuya raccontano
+// da soli ogni cambiamento; della tapparella nel polling non c'e' niente da leggere.
+bool Coordinator::mayRead(const Device &target) {
+  if (!target.ready || target.sleepy()) return false;
+  if (target.kind != Kind::Light && target.kind != Kind::Dimmer && !standardThermostat(target)) return false;
+  const Presence &watch = presence(target.ieee);
+  return watch.reads && watch.missed == 0;
+}
+
+// Ha ancora un comando da sentire: letto adesso racconterebbe il valore di prima.
+bool Coordinator::waitingFor(const Ieee &ieee) const {
+  return std::any_of(parcels_.begin(), parcels_.end(), [&ieee](const Parcel &item) { return item.ieee == ieee; });
+}
+
+bool Coordinator::answering(const Ieee &ieee) const {
+  return std::any_of(readings_.begin(), readings_.end(),
+                     [&ieee](const Reading &item) { return item.reply && item.ieee == ieee; });
+}
+
+void Coordinator::onReadAnswered(const Ieee &ieee, uint8_t sequence) {
+  for (size_t i = 0; i < readings_.size(); i++) {
+    Reading &item = readings_[i];
+    if (item.ieee != ieee) continue;
+    auto found = std::find(item.waits.begin(), item.waits.end(), sequence);
+    if (found == item.waits.end()) continue;
+    item.waits.erase(found);
+    if (item.waits.empty()) finishReading(i, true);
+    return;
+  }
+}
+
+void Coordinator::finishReading(size_t index, bool ok) {
+  const Reading item = readings_[index];
+  readings_.erase(readings_.begin() + static_cast<long>(index));
+  Device *target = device(item.ieee);
+  if (target == nullptr) return;
+  Presence &watch = presence(item.ieee);
+  if (ok) {
+    watch.fresh = true;
+    watch.freshAt = now_;
+  } else if (item.reply) {
+    watch.doubt = true;  // si risponde a memoria, ma si va subito a vedere se c'e' ancora
+    watch.nextProbe = now_;
+  }
+  if (item.reply) host_.sendFrame(pollFrame(*target));
+}
+
+// Il dispositivo ha detto com'e' adesso: se e' quello che si era chiesto il comando e' eseguito,
+// con o senza la sua conferma.
+void Coordinator::confirmByState(const Ieee &ieee, uint8_t endpoint, uint16_t cluster) {
+  const Device *target = device(ieee);
+  if (target == nullptr) return;
+  const State &state = target->state;
+  for (size_t i = 0; i < pending_.size();) {
+    Pending &item = pending_[i];
+    const bool about = item.ieee == ieee &&
+                       std::find(item.endpoints.begin(), item.endpoints.end(), endpoint) != item.endpoints.end() &&
+                       ((item.outputs != 0 && (cluster == CL_ONOFF || cluster == CL_LEVEL)) ||
+                        (item.climate && cluster == CL_THERMOSTAT) || (item.shutter && cluster == CL_WINDOW));
+    if (!about) {
+      i++;
+      continue;
+    }
+    bool done = ((state.outputs ^ item.after.outputs) & item.outputs) == 0;
+    if (item.level) done = done && levelFromRaw(state.rawLevel) == levelFromRaw(item.after.rawLevel);
+    if (item.climate) {
+      done = state.systemMode == item.after.systemMode &&
+             (state.systemMode == 0 || (std::abs(state.heatSetpoint - item.after.heatSetpoint) < SETPOINT_STEP &&
+                                        std::abs(state.coolSetpoint - item.after.coolSetpoint) < SETPOINT_STEP));
+    }
+    // Una tapparella si sta muovendo se non e' piu' dov'era.
+    if (item.shutter) done = state.position >= 0 && item.position >= 0 && state.position != item.position;
+    if (!done) {
+      item.different = item.different || !item.shutter;
+      i++;
+      continue;
+    }
+    item.echoed = true;
+    settle(i, true, "");
+  }
+}
+
+// Ha detto se sta scaldando: non e' piu' un ricordo, e da qui in poi lo si tiene da parte.
+void Coordinator::heardClimate(Device &target, bool before) {
+  presence(target.ieee).assumed = false;
+  if (target.ready && target.sleepy() && target.state.heating != before) host_.save();
 }
 
 Coordinator::Wait Coordinator::waitFor(const Device &target, const ZclMessage &message,
@@ -810,6 +985,7 @@ void Coordinator::onTuya(Device &target, uint8_t endpoint, const Header &header,
     if (items.empty()) return;
     host_.trace(ieeeText(target.ieee) + " " + target.manufacturer + ": " + tuya::describe(items));
     const bool summer = target.summer;
+    const bool heating = target.state.heating;
     Presence &watch = presence(target.ieee);
     if (target.delicate()) {
       const bool answer = std::any_of(parcels_.begin(), parcels_.end(), [&](const Parcel &item) {
@@ -824,10 +1000,15 @@ void Coordinator::onTuya(Device &target, uint8_t endpoint, const Header &header,
     }
     const Change change = applyDatapoints(target, receiveParcels(target, items));
     // La risposta arriva in piu' messaggi: se se ne perde uno importante si richiede tutto.
-    watch.told |= toldBy(target, items);
-    if (watch.told == TOLD_ALL) {
+    const uint8_t told = toldBy(target, items);
+    watch.told |= told;
+    if (target.tuyaMap != nullptr && (told & TOLD_HEATING) != 0) heardClimate(target, heating);
+    if (toldEverything(target, watch.told)) {
       watch.queries = 0;
       watch.nextQuery = now_ + (target.sleepy() ? SLEEPY_QUERY_INTERVAL_MS : QUERY_INTERVAL_MS);
+    } else if (target.ready && watch.queries >= QUERY_ATTEMPTS && watch.queries < QUERY_ATTEMPTS_AWAKE &&
+               now_ - watch.queriedAt >= SLEEPY_QUERY_RETRY_MS) {
+      watch.nextQuery = now_;  // non aveva risposto, ma adesso e' sveglio
     }
     if (target.summer != summer) host_.save();
     else if (target.ready && change.state) host_.saveLater();
@@ -895,7 +1076,8 @@ void Coordinator::confirmDatapoints(const Ieee &ieee, const std::vector<tuya::Da
 }
 
 void Coordinator::apply(Device &target, const Change &change) {
-  if (change.state) host_.sendFrame(pollFrame(target));
+  // Se il gateway sta aspettando il polling lo stato gli arriva intero, a lettura finita.
+  if (change.state && !answering(target.ieee)) host_.sendFrame(pollFrame(target));
   if (change.state || change.info) host_.deviceChanged(target);
   if (change.pressed != 0 && target.scenario > 0) {
     // Come l'ingresso di una scheda configurato per attivare uno scenario: frame
@@ -912,7 +1094,14 @@ void Coordinator::setOnline(Device &target, bool online) {
   target.online = online;
   if (online) presence(target.ieee).missed = 0;
   host_.deviceChanged(target);
-  if (online && target.ready) host_.sendFrame(pollFrame(target));
+  if (!online || !target.ready) return;
+  // Appena ripartiti lo stato in memoria e' vuoto: "spento" sarebbe un'invenzione.
+  if (!target.sleepy() && !presence(target.ieee).known &&
+      (target.kind == Kind::Light || target.kind == Kind::Dimmer || standardThermostat(target)) &&
+      (answering(target.ieee) || readState(target, true))) {
+    return;
+  }
+  host_.sendFrame(pollFrame(target));
 }
 
 // ------------------------------------------------------------ comandi da U1
@@ -949,6 +1138,12 @@ void Coordinator::onFrame(const Frame &frame) {
     return;
   }
   if (command == 0x40) {
+    if (answering(target->ieee)) return;  // la lettura in corso rispondera' anche a questo
+    const bool busy = std::any_of(pending_.begin(), pending_.end(),
+                                  [&](const Pending &item) { return item.ieee == target->ieee; });
+    const Presence &watch = presence(target->ieee);
+    const bool fresh = !busy && watch.fresh && now_ - watch.freshAt < FRESH_MS;
+    if (!fresh && mayRead(*target) && readState(*target, true)) return;
     host_.sendFrame(pollFrame(*target));
     return;
   }
@@ -978,7 +1173,18 @@ void Coordinator::onFrame(const Frame &frame) {
   for (const ZclMessage &message : plan.messages) {
     if (parcels) keepSending(*target, message);
     else item.waits.push_back(waitFor(*target, message, sendMessage(*target, message)));
+    if (message.datapoint.id != 0) continue;
+    item.endpoints.push_back(message.endpoint);
+    if (message.cluster == CL_ONOFF || message.cluster == CL_LEVEL) {
+      const uint8_t channel = target->channelOf(message.endpoint);
+      if (channel > 0) item.outputs |= static_cast<uint8_t>(1 << (channel - 1));
+    }
+    item.level = item.level || message.cluster == CL_LEVEL;
+    item.climate = item.climate || message.cluster == CL_THERMOSTAT;
+    item.shutter = item.shutter || message.cluster == CL_WINDOW;
   }
+  item.position = target->state.position;
+  item.readAt = now_ + CONFIRM_READ_MS;
   for (const ZclMessage &message : plan.later) {
     delayed_.push_back({target->ieee, message, now_ + PULSE_OFF_MS});
   }
@@ -1010,6 +1216,17 @@ int Coordinator::rehearse() {
   return count;
 }
 
+int Coordinator::refreshAll() {
+  int count = 0;
+  for (const Device &item : devices_) {
+    if (!item.ready || item.shortAddress == 0xFFFF) continue;
+    if (item.delicate()) presence(item.ieee).nextQuery = now_;  // appena si puo'
+    else refresh(item);
+    count++;
+  }
+  return count;
+}
+
 void Coordinator::settle(size_t index, bool ok, const std::string &reason) {
   const Pending item = pending_[index];
   pending_.erase(pending_.begin() + static_cast<long>(index));
@@ -1020,6 +1237,10 @@ void Coordinator::settle(size_t index, bool ok, const std::string &reason) {
     return;
   }
   const Frame before = pollFrame(*target);
+  // Inverti: il coordinatore ha mandato l'opposto di quello che ricordava, il prossimo polling guarda.
+  Presence &watch = presence(item.ieee);
+  watch.fresh = !(item.outputs != 0 && (item.frame[3] == 0x54 || item.frame[3] == 0x55));
+  watch.freshAt = now_;
   // Solo cio' che il comando decide: temperatura, potenza e ingressi restano quelli letti.
   // Se il dispositivo ha gia' raccontato com'e' adesso, vale quello che ha detto lui.
   if (!item.echoed) {
@@ -1121,7 +1342,8 @@ bool Coordinator::interviewAgain(const Ieee &ieee, std::string &error) {
 void Coordinator::queryDatapoints(const Device &target) {
   Presence &watch = presence(target.ieee);
   if (watch.queries < 255) watch.queries++;
-  const bool insist = watch.told != TOLD_ALL && watch.queries < QUERY_ATTEMPTS;
+  watch.queriedAt = now_;
+  const bool insist = !toldEverything(target, watch.told) && watch.queries < QUERY_ATTEMPTS;
   if (target.sleepy()) watch.nextQuery = now_ + (insist ? SLEEPY_QUERY_RETRY_MS : SLEEPY_QUERY_INTERVAL_MS);
   else watch.nextQuery = now_ + (insist ? QUERY_RETRY_MS : QUERY_INTERVAL_MS);
   if (target.shortAddress == 0xFFFF) return;
@@ -1146,7 +1368,10 @@ void Coordinator::refresh(const Device &target) {
       radio_.send(target.shortAddress, item.id, cluster, readAttributes(nextSequence(), attributes));
     }
   }
-  presence(target.ieee).nextProbe = now_ + PROBE_INTERVAL_MS;
+  Presence &watch = presence(target.ieee);
+  watch.nextProbe = now_ + PROBE_INTERVAL_MS;
+  watch.refreshedAt = now_;
+  watch.doubt = false;
 }
 
 void Coordinator::tick(uint32_t now) {
@@ -1179,14 +1404,26 @@ void Coordinator::tick(uint32_t now) {
     if (interviews_.size() < before) i--;  // riconoscimento concluso
   }
 
+  for (size_t i = 0; i < readings_.size();) {
+    if (reached(now, readings_[i].deadline)) finishReading(i, false);
+    else i++;
+  }
+
   for (size_t i = 0; i < pending_.size();) {
-    if (!reached(now, pending_[i].deadline)) {
+    Pending &item = pending_[i];
+    if (!reached(now, item.deadline)) {
+      if (!item.endpoints.empty() && reached(now, item.readAt)) {
+        item.readAt = now + CONFIRM_REPEAT_MS;
+        if (const Device *target = device(item.ieee)) readState(*target, false, &item.endpoints);
+      }
       i++;
       continue;
     }
-    presence(pending_[i].ieee).nextProbe = now;  // verifica subito se c'e' ancora
-    settle(i, false, pending_[i].different ? "il dispositivo non ha accettato il valore"
-                                           : "nessuna risposta dal dispositivo Zigbee");
+    presence(item.ieee).doubt = true;  // verifica subito se c'e' ancora
+    presence(item.ieee).nextProbe = now;
+    settle(i, false, !item.different     ? "nessuna risposta dal dispositivo Zigbee"
+                     : item.outputs != 0 ? "il dispositivo non ha eseguito il comando"
+                                         : "il dispositivo non ha accettato il valore");
   }
 
   deliverParcels();
@@ -1221,14 +1458,34 @@ void Coordinator::tick(uint32_t now) {
     }
     if (!item.ready) continue;
 
+    Presence &watch = presence(item.ieee);
+    // Prima del riavvio scaldava, ma da allora non l'ha piu' detto: non lo si puo' piu' affermare.
+    if (watch.assumed && now - watch.assumedAt >= ASSUMED_MS) {
+      watch.assumed = false;
+      item.state.heating = false;
+      Change change;
+      change.state = true;
+      apply(item, change);
+    }
+
     if (item.sleepy()) {
+      // Standard a batteria: appena ripartiti gli si chiede com'e', senza aspettare che parli.
+      if (standardThermostat(item) && !watch.known && watch.asks < CLIMATE_ATTEMPTS &&
+          reached(now, watch.nextProbe) && !waitingFor(item.ieee)) {
+        watch.asks++;
+        watch.askedAt = now;
+        watch.nextProbe = now + CLIMATE_RETRY_MS;
+        readState(item, false);
+      }
       if (item.online && now - item.lastSeen > SLEEPY_SILENCE_MS) setOnline(item, false);
       continue;
     }
-    Presence &watch = presence(item.ieee);
     if (item.shortAddress == 0xFFFF || !reached(now, watch.nextProbe)) continue;
-    if (item.online && watch.missed == 0 && now - item.lastSeen < SILENCE_MS) {
-      watch.nextProbe = item.lastSeen + SILENCE_MS;
+    // Anche chi parla di continuo (una presa col suo consumo) ogni tanto si rilegge tutto: non e'
+    // detto che racconti il resto. I Tuya hanno la loro richiesta periodica.
+    const uint32_t quietFrom = watch.reads && item.tuyaEndpoint() == 0 ? watch.refreshedAt : item.lastSeen;
+    if (item.online && watch.missed == 0 && !watch.doubt && now - quietFrom < SILENCE_MS) {
+      watch.nextProbe = quietFrom + SILENCE_MS;
       continue;
     }
     const uint8_t missed = static_cast<uint8_t>(std::min(watch.missed + 1, 200));

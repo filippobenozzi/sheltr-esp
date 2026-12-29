@@ -737,6 +737,14 @@
       <section class="panel hidden" id="panel-zigbee-system">
         <h2>Rete Zigbee</h2>
         <dl class="kv" id="zb-kv"></dl>
+        <div class="field hidden" id="zb-antenna-box" style="margin-top:0.75rem">
+          <label id="label-antenna">Antenna</label>
+          <div class="seg" id="zb-antenna" role="group" aria-labelledby="label-antenna">
+            <button data-value="internal">Interna</button>
+            <button data-value="external">Esterna</button>
+          </div>
+        </div>
+        <p class="muted" id="zb-antenna-hint" style="margin-top:0.5rem"></p>
         <p class="muted" style="margin-top:0.75rem">Rifare la rete scollega tutti i dispositivi e toglie le loro schede: andranno abbinati di nuovo uno per uno.</p>
         <button class="danger" id="btn-zb-reset">Rifai la rete Zigbee</button>
       </section>
@@ -3351,13 +3359,21 @@
       ["Canale", zigbee.channel || "—"],
       ["PAN ID", zigbee.pan ? "0x" + zigbee.pan : "—"],
       ["Dispositivi", (zigbee.devices || []).length],
-      ["Messaggi corrotti sul collegamento interno", zigbee.crcErrors || 0],
+      ["Messaggi corrotti", zigbee.crcErrors || 0],
       ["Ultimo errore", zigbee.lastError || "—"],
     ]) {
       kv.appendChild(el("dt", null, key));
       kv.appendChild(el("dd", null, String(value)));
     }
-    $("btn-zb-reset").disabled = !zigbee.state || zigbee.state === "offline";
+    const answers = Boolean(zigbee.state) && zigbee.state !== "offline";
+    $("btn-zb-reset").disabled = !answers;
+    // La sceglie il coordinatore: quelli fino alla 0.9.4 non la dicono nemmeno.
+    $("zb-antenna-box").classList.toggle("hidden", !answers || !zigbee.antenna);
+    if (zigbee.antenna) setSeg("zb-antenna", zigbee.antenna);
+    $("zb-antenna-hint").textContent = !answers ? ""
+      : !zigbee.antenna ? "Per scegliere fra antenna interna ed esterna aggiorna il coordinatore Zigbee, dalla sua USB."
+      : zigbee.antenna === "external" ? "Serve un'antenna collegata al connettore dello XIAO: senza, i dispositivi si perdono."
+      : "Con «Esterna» si usa l'antenna collegata al connettore dello XIAO.";
   }
 
   // -------------------------------------------------------------------- WiFi
@@ -3832,6 +3848,10 @@
     $("btn-zb-pair").addEventListener("click", () => zigbeeAction("pair", { seconds: 180 }));
     $("btn-zb-stop").addEventListener("click", () => zigbeeAction("pair", { seconds: 0 }));
     $("btn-zb-reset").addEventListener("click", resetZigbee);
+    bindSeg("zb-antenna", async (antenna) => {
+      const saved = await zigbeeAction("antenna", { antenna }, antenna === "external" ? "Antenna esterna in uso" : "Antenna interna in uso");
+      if (!saved) renderZigbeeSystem();  // il pulsante torna su quella vera
+    });
     $("remove-confirm").addEventListener("click", () => $("remove-dialog").close("yes"));
     $("remove-cancel").addEventListener("click", () => $("remove-dialog").close(""));
 

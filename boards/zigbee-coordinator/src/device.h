@@ -50,6 +50,7 @@ struct State {
   uint8_t systemMode = 0xFF;  // 0 = spento, 3 = freddo, 4 = caldo, 0xFF = sconosciuto
   uint8_t controlSequence = 0xFF;  // 2 e 3 = solo riscaldamento, 0xFF = sconosciuto
   bool heating = false;
+  bool hasRunning = false;  // dice se e' in funzione (0x0029): la richiesta di calore non conta
   bool hasPower = false;
   int32_t powerW = 0;
   int16_t humidity = -1;  // centesimi di %
@@ -161,5 +162,7 @@ Plan planCommand(const Device &device, const Frame &frame);
 // Attributi da leggere per conoscere lo stato, e report da chiedere, per un cluster.
 std::vector<uint16_t> stateAttributes(uint16_t cluster);
 std::vector<zcl::Reporting> reportsFor(uint16_t cluster);
+// Report in piu', da chiedere a parte: chi non li ha non deve rifiutare anche gli altri.
+std::vector<zcl::Reporting> extraReportsFor(uint16_t cluster);
 
 }  // namespace zb

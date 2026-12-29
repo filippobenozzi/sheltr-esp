@@ -1,4 +1,4 @@
 #pragma once
 #include <vector>
 #include "bus.h"
-namespace mqtt { inline void refreshDiscovery() {} inline void publishConfig() {} }
+namespace mqtt { inline void refreshDiscovery() {} inline void publishConfig() {} extern std::vector<uint8_t> published; inline void publishPolled(const protocol::Frame &frame, uint32_t) { published.push_back(frame.address); } }

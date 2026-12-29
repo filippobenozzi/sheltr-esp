@@ -12,10 +12,11 @@
 //              retry   {ieee}                         rifa' il riconoscimento
 //              del     {ieee}
 //              time    {utc, off}                     ora, per i dispositivi che la chiedono
+//              radio   {antenna:"internal"|"external"}
 //              reset   {}                             cancella rete e dispositivi
 //   U6 -> U1   frame   14 byte                       risposta, stato spontaneo, scenario
 //              err     {addr, cmd, error}
-//              info    {fw, state, channel, pan, open, devices, up}
+//              info    {fw, state, channel, pan, open, devices, up, antenna}
 //              dev     {ieee, name, address, kind, ...}
 //              gone    {ieee}
 //              fail    {ieee, error}                  set/del/retry non riusciti
@@ -31,6 +32,7 @@
 
 #include "coordinator.h"
 #include "link_codec.h"
+#include "menu.h"
 #include "radio_esp.h"
 
 #ifndef SHELTR_FW_VERSION
@@ -44,9 +46,13 @@ namespace {
 constexpr int PIN_LED = 0;  // D6 sulla scheda, acceso con livello alto
 constexpr int PIN_TX = 16;
 constexpr int PIN_RX = 17;
+constexpr int PIN_RF_SWITCH = 3;  // basso = si puo' scegliere l'antenna
+constexpr int PIN_ANTENNA = 14;   // alto = connettore esterno, basso = quella sulla scheda
 constexpr uint32_t BAUD = 115200;
 constexpr const char *STORE = "/devices.json";
 constexpr const char *STORE_TMP = "/devices.tmp";
+constexpr const char *SETTINGS = "/radio.json";  // resta anche rifacendo la rete
+constexpr const char *SETTINGS_TMP = "/radio.tmp";
 constexpr uint32_t SAVE_DELAY_MS = 1500;
 constexpr uint32_t SAVE_FIRST_READINGS_MS = 20000;
 constexpr uint32_t SAVE_READINGS_MS = 15UL * 60UL * 1000UL;  // letture: la flash si consuma
@@ -65,6 +71,9 @@ uint32_t g_infoAt = 0;
 uint32_t g_devicesAt = 0;
 bool g_restored = false;
 bool g_storageReady = false;
+bool g_externalAntenna = false;
+uint32_t g_gatewayAt = 0;  // ultimo messaggio di U1
+extern zb::Menu g_menu;
 std::set<zb::Ieee> g_dirty;  // dispositivi da raccontare a U1
 
 void writeLink(const char *frame, size_t length, void *) {
@@ -115,6 +124,7 @@ class LinkHost : public zb::Host {
     sendJson("lost", doc);
   }
   void trace(const std::string &line) override {
+    if (!g_menu.live()) return;  // non in mezzo al menu
     const uint32_t now = millis();
     Serial.printf("[%lu.%03lu] %s\n", static_cast<unsigned long>(now / 1000),
                   static_cast<unsigned long>(now % 1000), line.c_str());
@@ -139,6 +149,7 @@ void sendInfo() {
   doc["devices"] = g_coordinator.devices().size();
   doc["up"] = millis() / 1000;
   doc["lost"] = g_radio.lostEvents();
+  doc["antenna"] = g_externalAntenna ? "external" : "internal";
   sendJson("info", doc);
   g_infoAt = millis() + INFO_INTERVAL_MS;
 }
@@ -197,12 +208,13 @@ void saveDevices() {
     item["summer"] = device.summer;
     item["ready"] = device.ready;
     // Ultime letture dei termostati a batteria: dopo un'interruzione di corrente passa un po'
-    // prima che si rifacciano vivi. "In funzione" no: sarebbe quasi sempre falso.
+    // prima che si rifacciano vivi. Anche "in funzione", finche' non lo ridicono loro.
     if (device.tuyaMap != nullptr && device.sleepy()) {
       const tuya::Thermostat &map = *device.tuyaMap;
       for (const tuya::Datapoint &point : device.datapoints) {
         if (point.id != map.power && point.id != map.setpoint && point.id != map.temperature &&
-            point.id != map.program && point.id != map.season && point.id != map.battery) {
+            point.id != map.program && point.id != map.season && point.id != map.battery &&
+            point.id != map.heating) {
           continue;
         }
         JsonArray entry = item["last"].add<JsonArray>();
@@ -210,6 +222,13 @@ void saveDevices() {
         entry.add(point.type);
         entry.add(point.value);
       }
+    } else if (device.kind == zb::Kind::Thermostat && device.sleepy()) {
+      JsonObject climate = item["climate"].to<JsonObject>();
+      if (device.state.hasTemperature) climate["temperature"] = device.state.temperature;
+      climate["heat"] = device.state.heatSetpoint;
+      climate["cool"] = device.state.coolSetpoint;
+      climate["mode"] = device.state.systemMode;
+      climate["heating"] = device.state.heating;
     }
     JsonArray endpoints = item["endpoints"].to<JsonArray>();
     for (const zb::Endpoint &endpoint : device.endpoints) {
@@ -287,11 +306,92 @@ std::vector<zb::Device> loadDevices() {
       if (point.id != 0) last.push_back(point);
     }
     if (!last.empty() && device.tuyaMap != nullptr) zb::applyDatapoints(device, last);
+    const JsonObjectConst climate = item["climate"].as<JsonObjectConst>();
+    if (!climate.isNull() && device.kind == zb::Kind::Thermostat && device.tuyaMap == nullptr) {
+      device.state.hasTemperature = climate["temperature"].is<int>();
+      device.state.temperature = climate["temperature"] | 0;
+      device.state.heatSetpoint = climate["heat"] | 0;
+      device.state.coolSetpoint = climate["cool"] | 0;
+      device.state.systemMode = climate["mode"] | 0xFF;
+      device.state.heating = climate["heating"] | false;
+    }
     out.push_back(device);
     if (out.size() >= zb::MAX_DEVICES) break;
   }
   return out;
 }
+
+// --------------------------------------------------------------------- antenna
+
+void applyAntenna() {
+  pinMode(PIN_RF_SWITCH, OUTPUT);
+  digitalWrite(PIN_RF_SWITCH, LOW);
+  pinMode(PIN_ANTENNA, OUTPUT);
+  digitalWrite(PIN_ANTENNA, g_externalAntenna ? HIGH : LOW);
+}
+
+void loadAntenna() {
+  if (g_storageReady) {
+    File file = LittleFS.open(SETTINGS, "r");
+    JsonDocument doc;
+    if (file && !deserializeJson(doc, file)) g_externalAntenna = doc["antenna"] == "external";
+  }
+  applyAntenna();
+}
+
+// Vale subito, senza riavviare la rete.
+void setAntenna(bool external) {
+  if (external != g_externalAntenna) {
+    g_externalAntenna = external;
+    applyAntenna();
+    if (g_storageReady) {
+      JsonDocument doc;
+      doc["antenna"] = external ? "external" : "internal";
+      File file = LittleFS.open(SETTINGS_TMP, "w");
+      const size_t written = file ? serializeJson(doc, file) : 0;
+      if (file) file.close();
+      if (written == 0 || !LittleFS.rename(SETTINGS_TMP, SETTINGS)) log_e("Scelta dell'antenna non salvata");
+    }
+  }
+  sendInfo();
+}
+
+void restartBoard() {
+  if (g_savePending || g_saveLater) saveDevices();
+  delay(50);
+  ESP.restart();
+}
+
+void resetNetwork() {
+  if (g_storageReady) LittleFS.remove(STORE);
+  g_radio.factoryReset();
+}
+
+// --------------------------------------------------------------------- console
+
+class UsbConsole : public zb::Console {
+ public:
+  void print(const std::string &text) override { Serial.write(reinterpret_cast<const uint8_t *>(text.data()), text.size()); }
+  std::string version() override { return SHELTR_FW_VERSION; }
+  std::string network() override {
+    char out[96];
+    const auto state = g_radio.network();
+    if (state != zb::EspRadio::Network::Ready) {
+      return state == zb::EspRadio::Network::Failed ? "Rete non avviata" : "Rete in avvio";
+    }
+    snprintf(out, sizeof(out), "Rete attiva, canale %u, PAN %04X. ", g_radio.channel(), g_radio.panId());
+    if (g_gatewayAt == 0) return std::string(out) + "Il gateway non si e' ancora fatto sentire";
+    return std::string(out) + "Gateway sentito " + std::to_string((millis() - g_gatewayAt) / 1000) + " s fa";
+  }
+  bool ready() override { return g_restored; }
+  bool externalAntenna() override { return g_externalAntenna; }
+  void setExternalAntenna(bool external) override { setAntenna(external); }
+  void restart() override { restartBoard(); }
+  void resetNetwork() override { ::resetNetwork(); }
+};
+
+UsbConsole g_console;
+zb::Menu g_menu(g_coordinator, g_console);
 
 // --------------------------------------------------------------- messaggi da U1
 
@@ -312,6 +412,7 @@ std::vector<uint8_t> addresses(JsonVariantConst list) {
 }
 
 void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, uint16_t, void *) {
+  g_gatewayAt = millis() | 1;
   if (strcmp(sub, "frame") == 0) {
     if (length != zb::FRAME_LEN || !g_restored) return;
     zb::Frame frame;
@@ -323,7 +424,7 @@ void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, uint1
   JsonDocument doc;
   if (deserializeJson(doc, payload, length)) return;
   if (strcmp(sub, "hello") == 0) {
-    Serial.println("Il gateway si e' presentato");
+    if (g_menu.live()) Serial.println("Il gateway si e' presentato");
     g_coordinator.setBusyAddresses(addresses(doc["avoid"]));
     sendInfo();
     if (!g_restored) return;  // l'elenco parte appena la rete e' pronta
@@ -340,7 +441,7 @@ void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, uint1
   if (strcmp(sub, "pair") == 0) {
     if (doc["avoid"].is<JsonArrayConst>()) g_coordinator.setBusyAddresses(addresses(doc["avoid"]));
     const int seconds = doc["sec"] | 0;
-    Serial.printf("Pairing: %d s\n", seconds);
+    if (g_menu.live()) Serial.printf("Pairing: %d s\n", seconds);
     g_coordinator.pair(static_cast<uint16_t>(constrain(seconds, 0, 900)), {});
     return;
   }
@@ -350,13 +451,13 @@ void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, uint1
   }
   if (strcmp(sub, "restart") == 0) {
     Serial.println("Riavvio chiesto dal gateway");
-    if (g_savePending || g_saveLater) saveDevices();
-    delay(50);
-    ESP.restart();
+    restartBoard();
   }
-  if (strcmp(sub, "reset") == 0) {
-    if (g_storageReady) LittleFS.remove(STORE);
-    g_radio.factoryReset();
+  if (strcmp(sub, "reset") == 0) resetNetwork();
+  if (strcmp(sub, "radio") == 0) {
+    const std::string antenna = doc["antenna"] | "";
+    if (antenna == "internal" || antenna == "external") setAntenna(antenna == "external");
+    return;
   }
 
   const char *text = doc["ieee"] | "";
@@ -391,12 +492,15 @@ void updateLed(uint32_t now) {
 
 void setup() {
   pinMode(PIN_LED, OUTPUT);
+  Serial.setTxBufferSize(4096);  // l'elenco dei dispositivi deve starci intero
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);  // senza nessuno in ascolto sulla USB non si aspetta
   Serial.printf("\nCerebro Remote - coordinatore Zigbee %s\n", SHELTR_FW_VERSION);
 
   g_storageReady = LittleFS.begin(true, "/littlefs", 6, "littlefs");
   if (!g_storageReady) Serial.println("Memoria dei dispositivi non disponibile");
+  loadAntenna();  // prima di accendere la radio
+  Serial.printf("Antenna %s. Premi un tasto per il menu\n", g_externalAntenna ? "esterna" : "interna");
 
   // A riposo la linea di un gateway acceso sta alta: se cede al pull-down non c'e' nessuno.
   pinMode(PIN_RX, INPUT_PULLDOWN);
@@ -447,10 +551,8 @@ void loop() {
     g_radio.poll(g_coordinator);
   }
 
-  // Dalla console: "p" prova la consegna di un comando ai termostati a batteria.
-  while (Serial.available() > 0) {
-    if (Serial.read() == 'p' && g_restored) Serial.printf("Prova di consegna: %d termostati\n", g_coordinator.rehearse());
-  }
+  while (Serial.available() > 0) g_menu.key(static_cast<char>(Serial.read()), now);
+  g_menu.tick(now);
 
   if (!g_dirty.empty() && static_cast<int32_t>(now - g_devicesAt) >= 0) {
     g_devicesAt = now + DEVICE_INTERVAL_MS;

@@ -72,6 +72,8 @@ class Coordinator {
   // Prova di consegna: riscrive a ogni termostato Tuya a batteria il setpoint che ha gia'.
   // Non cambia niente, ma la conferma dice se e in quanto tempo il comando arriva.
   int rehearse();
+  // Richiede lo stato a tutti. Ritorna a quanti: a chi non va disturbato lo si chiede dopo.
+  int refreshAll();
   void pair(uint16_t seconds, const std::vector<uint8_t> &busyAddresses);
   void setBusyAddresses(const std::vector<uint8_t> &addresses) { busy_ = addresses; }
   // Ora del gateway: secondi UTC dal 1970 e differenza dell'ora locale.
@@ -140,6 +142,23 @@ class Coordinator {
     bool summer = false;
     bool reply = true;
     uint32_t deadline = 0;
+    // Che cosa deve risultare dal dispositivo perche' il comando valga come eseguito, anche se
+    // non manda la conferma: lo dice un suo report o la rilettura.
+    uint8_t outputs = 0;     // canali comandati (bit)
+    bool level = false;
+    bool climate = false;
+    bool shutter = false;
+    int16_t position = -1;   // tapparella: dov'era
+    std::vector<uint8_t> endpoints;
+    uint32_t readAt = 0;     // prossima rilettura
+  };
+
+  // Lettura in corso dello stato vero. Con `reply` il gateway sta aspettando il polling.
+  struct Reading {
+    Ieee ieee{};
+    std::vector<uint8_t> waits;  // sequenze senza ancora risposta
+    uint32_t deadline = 0;
+    bool reply = false;
   };
 
   // Comando per un termostato a batteria: si ripete finche' non lo conferma, perche' chi
@@ -167,7 +186,19 @@ class Coordinator {
     Ieee ieee{};
     uint32_t nextProbe = 0;
     uint8_t missed = 0;
+    bool doubt = false;      // un comando o una lettura senza risposta: si verifica comunque
+    bool reads = false;      // alle letture risponde: il polling puo' chiedere a lui
+    bool known = false;      // da quando siamo accesi ha detto lui com'e' il suo stato
+    uint32_t knownAt = 0;
+    bool fresh = false;        // lo stato in memoria e' stato confermato in freshAt
+    uint32_t freshAt = 0;
+    uint32_t refreshedAt = 0;  // ultima lettura completa
+    uint32_t askedAt = 0;      // termostato standard a batteria: ultima lettura chiesta
+    uint8_t asks = 0;
+    bool assumed = false;      // "in funzione" e' un ricordo di prima del riavvio
+    uint32_t assumedAt = 0;
     uint32_t nextQuery = 0;  // Tuya: prossima richiesta di tutti i datapoint
+    uint32_t queriedAt = 0;
     uint8_t queries = 0;     // richieste senza risposta
     uint8_t revivals = 0;    // riconoscimenti ripresi da soli
     bool revive = false;     // da riprendere appena tace
@@ -206,6 +237,15 @@ class Coordinator {
   void finishInterview(const Ieee &ieee);
   void planSetup(Interview &current, const Device &target);
   void refresh(const Device &target);
+  // Legge accensione, livello e termostato. false se non c'e' niente da leggere.
+  bool readState(const Device &target, bool reply, const std::vector<uint8_t> *endpoints = nullptr);
+  bool mayRead(const Device &target);
+  bool answering(const Ieee &ieee) const;
+  bool waitingFor(const Ieee &ieee) const;
+  void onReadAnswered(const Ieee &ieee, uint8_t sequence);
+  void finishReading(size_t index, bool ok);
+  void confirmByState(const Ieee &ieee, uint8_t endpoint, uint16_t cluster);
+  void heardClimate(Device &target, bool heating);
   void queryDatapoints(const Device &target);
   void onTuya(Device &target, uint8_t endpoint, const zcl::Header &header, const uint8_t *payload,
               size_t length);
@@ -232,6 +272,7 @@ class Coordinator {
   std::vector<Device> devices_;
   std::vector<Interview> interviews_;
   std::vector<Pending> pending_;
+  std::vector<Reading> readings_;
   std::vector<Delayed> delayed_;
   std::vector<Parcel> parcels_;
   std::vector<Presence> presence_;

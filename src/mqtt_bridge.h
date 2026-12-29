@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+#include "protocol.h"
+
 // Due collegamenti indipendenti:
 //  - MQTT "locale": discovery Home Assistant + stati + comandi (rete di casa)
 //  - Smart Domo Cerebro: connessione al gateway del portale (TCP diretto o via DR154, vedi
@@ -21,6 +23,9 @@ void refreshDiscovery();
 
 // Forza la pubblicazione degli stati (usata dopo i comandi dalla UI).
 void publishStates();
+// Stato raccontato da un dispositivo di sua iniziativa, gia' applicato: al portale va subito, e solo
+// lui, senza rileggere tutte le schede. `before` e' la revisione che c'era prima di applicarlo.
+void publishPolled(const protocol::Frame &frame, uint32_t before);
 
 // Evento da notificare (JSON): e' il portale a mandare la notifica vera. Resta in coda
 // finche' il portale non lo conferma. Decide notifier quando usarlo.

@@ -150,6 +150,7 @@ Solo su Cerebro Remote (`features.zigbee` in `/api/meta`), con il [token di sist
 | `POST /api/zigbee/retry` | `{"ieee": "00158d…"}` | ripete il riconoscimento |
 | `GET /api/zigbee` → `devices[].plug` | | `true` per una presa: `kind` è `light`, si comanda come un interruttore |
 | `POST /api/zigbee/remove` | `{"ieee": "00158d…"}` | toglie il dispositivo dalla rete, la sua scheda e i collegamenti alla scheda (display, azioni nelle sequenze); chiude il pairing |
+| `POST /api/zigbee/antenna` | `{"antenna": "internal"}` | antenna del coordinatore: `internal` o `external`. Vale subito; `GET /api/zigbee` → `antenna` dice quale è in uso, e manca se il coordinatore è precedente alla 0.9.5 |
 | `POST /api/zigbee/reset` | — | rifà la rete da zero |
 
 `ieee` è l'indirizzo del dispositivo come compare in `GET /api/zigbee`: 16 cifre esadecimali.

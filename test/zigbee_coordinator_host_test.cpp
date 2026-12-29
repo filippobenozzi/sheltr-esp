@@ -11,6 +11,7 @@
 #include <map>
 
 #include "coordinator.h"
+#include "menu.h"
 
 using namespace zb;
 using namespace zcl;
@@ -64,6 +65,9 @@ struct Fake {
   bool asleep = false;        // non sente l'ordine di uscire dalla rete
   bool silentReturn = false;  // rientra senza raccontare niente
   bool echoes = true;         // conferma le scritture
+  bool mute = false;          // esegue i comandi senza confermarli
+  bool reports = false;       // racconta da solo quando cambia
+  bool silentReads = false;   // non risponde alle letture
 };
 
 class FakeRadio : public Radio {
@@ -185,10 +189,15 @@ class FakeRadio : public Radio {
       if (status == 0 && cluster == CL_ONOFF) {
         auto &value = item->attributes[{CL_ONOFF, 0}];
         value = {T_BOOL, header.command == 2 ? !value.second : header.command == 1};
+        if (item->reports) {
+          reply(s, endpoint, cluster, {0x18, 0x55, CMD_REPORT, 0x00, 0x00, T_BOOL, static_cast<uint8_t>(value.second)});
+        }
       }
+      if (item->mute) return;
       reply(s, endpoint, cluster, {0x18, header.sequence, CMD_DEFAULT_RESPONSE, header.command, status});
       return;
     }
+    if (header.command == CMD_READ && item->silentReads) return;
     if (header.command == CMD_READ) {
       Bytes out = {0x18, header.sequence, CMD_READ_RESPONSE};
       for (size_t i = 0; i + 1 < size; i += 2) {
@@ -422,6 +431,7 @@ static void testLight() {
   check("dopo il rifiuto lo stato resta", bench.dev(light).state.outputs == 1);
   light.rejects = false;
   light.acknowledge = false;
+  light.attributes[{CL_ONOFF, 0}] = {T_BOOL, 1};
   check("silenzio: errore entro 3 s", !bench.command(201, 0x51, {0x53}, 3000) && bench.host.errors.size() == 1);
 }
 
@@ -466,6 +476,141 @@ static void testPlugs() {
   Fake strip = fake(60, {ep(1, 0x0051, {CL_BASIC, CL_ONOFF}), ep(2, 0x0051, {CL_BASIC, CL_ONOFF})});
   bench.join(strip);
   check("multipresa: un canale per presa", bench.dev(strip).plug && bench.dev(strip).channels.size() == 2 && bench.dev(strip).name.rfind("Presa ", 0) == 0);
+}
+
+// Quello che il gateway legge col polling dev'essere quello che la presa sta facendo davvero.
+static void testTruth() {
+  printf("Stato vero dopo i comandi e nel polling\n");
+  const std::vector<uint16_t> clusters = {CL_BASIC, CL_ONOFF, CL_METERING, CL_ELECTRICAL};
+  {
+    Bench bench;
+    Fake plug = fake(70, {ep(1, 0x0051, clusters)});
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+    plug.mute = true;
+    bench.join(plug);
+    check("esegue senza confermare: il comando risulta riuscito", bench.command(200, 0x51, {0x41}, 1500) && bench.host.errors.empty());
+    check("  e il polling dice acceso", bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[4] == 1);
+    check("  anche spegnendo", bench.command(200, 0x51, {0x53}, 1500) && bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[4] == 0);
+  }
+  {
+    Bench bench;
+    Fake plug = fake(71, {ep(1, 0x0051, clusters)});
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+    plug.mute = plug.reports = true;
+    bench.join(plug);
+    check("racconta il cambio ma non conferma: riuscito subito", bench.command(200, 0x51, {0x41}, 200) && bench.lastPoll(200)[4] == 1);
+  }
+  {
+    // Il pulsante sulla presa, che non lo racconta; intanto parla del consumo e non sembra mai muta.
+    Bench bench;
+    Fake plug = fake(72, {ep(1, 0x0051, clusters)});
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+    bench.join(plug);
+    bench.run(5000);
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 1};
+    const uint8_t power[] = {0x18, 0x45, CMD_REPORT, 0x0B, 0x05, T_S16, 0x28, 0x00};
+    bench.coordinator.onMessage(plug.shortAddress, 1, CL_ELECTRICAL, power, sizeof(power), 90);
+    check("accesa a mano: il polling lo vede", bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[4] == 1);
+    int polls = 0;
+    for (const Frame &frame : bench.host.frames) polls += frame[2] == 0x40;
+    check("  con una risposta sola", polls == 1);
+
+    // Dice di no, o non fa niente: errore, e il polling dopo dice com'e' davvero.
+    plug.acknowledge = false;
+    check("non esegue: errore", !bench.command(200, 0x51, {0x53}, 3000) && bench.host.errors.size() == 1);
+    check("  e il polling dice ancora acceso", bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[4] == 1);
+    plug.acknowledge = true;
+
+    // Racconta il cambio quando il gateway aveva gia' rinunciato.
+    bench.host.clear();
+    const uint8_t late[] = {0x18, 0x46, CMD_REPORT, 0x00, 0x00, T_BOOL, 0x00};
+    bench.coordinator.onMessage(plug.shortAddress, 1, CL_ONOFF, late, sizeof(late), 90);
+    check("racconto in ritardo: il gateway lo riceve", bench.lastPoll(200)[2] == 0x40 && bench.lastPoll(200)[4] == 0);
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+
+    // Staccata dalla presa mentre continua a risultare presente.
+    plug.alive = false;
+    bench.run(4000);
+    bench.host.clear();
+    bench.coordinator.onFrame(makeFrame(200, 0x40));
+    bench.run(450);
+    check("staccata: il polling risponde comunque in tempo", bench.lastPoll(200)[2] == 0x40);
+    bench.run(90000);
+    check("  e in un minuto e mezzo risulta assente", !bench.dev(plug).online && !bench.command(200, 0x40, {}, 600));
+    plug.alive = true;
+    bench.run(65000);
+    check("  riattaccata torna", bench.dev(plug).online);
+  }
+  {
+    // Chi racconta ma non risponde alle letture non deve risultare assente, ne' rallentare il polling.
+    Bench bench;
+    Fake plug = fake(73, {ep(1, 0x0051, clusters)});
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+    plug.silentReads = plug.reports = true;
+    bench.join(plug);
+    bench.run(30000);
+    const uint8_t power[] = {0x18, 0x45, CMD_REPORT, 0x0B, 0x05, T_S16, 0x28, 0x00};
+    bool online = bench.dev(plug).ready;
+    for (int i = 0; i < 20; i++) {
+      bench.run(60000);
+      bench.coordinator.onMessage(plug.shortAddress, 1, CL_ELECTRICAL, power, sizeof(power), 90);
+      online = online && bench.dev(plug).online;
+    }
+    check("senza letture: resta presente", online);
+    check("  e risponde subito", bench.command(200, 0x40, {}, 50));
+  }
+  {
+    Bench bench;
+    Fake strip = fake(74, {ep(1, 0x0051, {CL_BASIC, CL_ONOFF}), ep(2, 0x0051, {CL_BASIC, CL_ONOFF})});
+    strip.attributes[{CL_ONOFF, 0}] = {T_BOOL, 1};
+    strip.mute = true;
+    bench.join(strip);
+    check("multipresa: spenta tutta senza conferme", bench.command(200, 0x57, {0x53}, 1500) && bench.lastPoll(200)[4] == 0);
+  }
+  {
+    Bench bench;
+    Fake lamp = fake(75, {ep(1, 0x0101, {CL_BASIC, CL_ONOFF, CL_LEVEL})});
+    lamp.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+    lamp.attributes[{CL_LEVEL, 0}] = {T_U8, 254};
+    bench.join(lamp);
+    lamp.attributes[{CL_ONOFF, 0}] = {T_BOOL, 1};
+    lamp.attributes[{CL_LEVEL, 0}] = {T_U8, levelToRaw(4)};
+    bench.run(5000);
+    check("dimmer regolato a mano: il polling dice il livello", bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[6] == 4);
+  }
+  // Il contatore dei millisecondi fa il giro ogni 49 giorni, e a meta' cambia segno.
+  for (uint32_t days : {30u, 49u}) {
+    Bench bench;
+    bench.now = days * 86400000u + (days == 49 ? 61200000u : 0u);
+    bench.coordinator.tick(bench.now);
+    Fake plug = fake(77, {ep(1, 0x0051, clusters)});
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 0};
+    plug.mute = true;
+    bench.join(plug);
+    bool right = true;
+    for (int i = 0; i < 20; i++) {
+      plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, i & 1};
+      bench.run(30000);
+      right = right && bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[4] == (i & 1);
+    }
+    check("acceso da " + std::to_string(days) + " giorni: polling vero", right && bench.command(200, 0x51, {0x41}, 1500));
+  }
+  {
+    // Il coordinatore riparte: finche' non ha letto non dice "spenta".
+    Bench bench;
+    Fake plug = fake(76, {ep(1, 0x0051, clusters)});
+    plug.attributes[{CL_ONOFF, 0}] = {T_BOOL, 1};
+    bench.join(plug);
+    Bench second;
+    second.radio.devices = {&plug};
+    std::vector<Device> saved = {bench.dev(plug)};
+    saved[0].state = State();
+    second.coordinator.restore(saved, second.now);
+    second.run(3000);
+    bool wrong = false;
+    for (const Frame &frame : second.host.frames) wrong = wrong || (frame[2] == 0x40 && frame[4] == 0);
+    check("riavvio: mai spenta per sbaglio", !wrong && second.lastPoll(200)[4] == 1);
+  }
 }
 
 static void testDimmer() {
@@ -560,6 +705,117 @@ static int writes(const Fake &item) {
     if (message.first == tuya::CLUSTER && message.second[2] == tuya::CMD_DATA_REQUEST) count++;
   }
   return count;
+}
+
+// "Sta scaldando": non tutti lo raccontano, e dopo un riavvio va richiesto.
+static void testHeating() {
+  printf("Sta scaldando\n");
+  auto standard = [](uint8_t n, bool mains) {
+    Fake valve = fake(n, {ep(1, 0x0301, {CL_BASIC, CL_THERMOSTAT})}, mains);
+    valve.attributes[{CL_THERMOSTAT, 0x0000}] = {T_S16, 1970};
+    valve.attributes[{CL_THERMOSTAT, 0x0012}] = {T_S16, 2150};
+    valve.attributes[{CL_THERMOSTAT, 0x001C}] = {T_ENUM8, 4};
+    valve.attributes[{CL_THERMOSTAT, 0x0029}] = {T_MAP16, 0};
+    return valve;
+  };
+  const uint8_t temperature[] = {0x18, 0x47, CMD_REPORT, 0x00, 0x00, T_S16, 0xB2, 0x07};
+  {
+    Bench bench;
+    Fake wall = standard(80, true);
+    bench.join(wall);
+    bench.run(5000);
+    check("fermo", bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[4] == 0);
+    wall.attributes[{CL_THERMOSTAT, 0x0029}] = {T_MAP16, 1};
+    bench.run(5000);
+    bench.coordinator.onMessage(wall.shortAddress, 1, CL_THERMOSTAT, temperature, sizeof(temperature), 90);
+    check("alimentato, non lo racconta: lo dice il polling", bench.command(200, 0x40, {}, 600) && bench.lastPoll(200)[4] == 1);
+    Bench second;
+    second.radio.devices = {&wall};
+    std::vector<Device> saved = {bench.dev(wall)};
+    saved[0].state = State();
+    second.coordinator.restore(saved, second.now);
+    second.run(3000);
+    check("alimentato: ritrovato dopo il riavvio", second.lastPoll(200)[4] == 1 && second.lastPoll(200)[11] == 21);
+  }
+  {
+    Bench bench;
+    Fake valve = standard(81, false);
+    bench.join(valve);
+    bench.run(5000);
+    valve.attributes[{CL_THERMOSTAT, 0x0029}] = {T_MAP16, 1};
+    bench.run(11UL * 60 * 1000);
+    bench.coordinator.onMessage(valve.shortAddress, 1, CL_THERMOSTAT, temperature, sizeof(temperature), 90);
+    bench.run(200);
+    check("a batteria: quando parla gli si chiede", bench.dev(valve).state.heating);
+    Bench second;
+    second.radio.devices = {&valve};
+    std::vector<Device> saved = {bench.dev(valve)};
+    saved[0].state = State();
+    second.coordinator.restore(saved, second.now);
+    second.run(3000);
+    check("a batteria: ritrovato dopo il riavvio", second.dev(valve).state.heating && second.lastPoll(200)[4] == 1);
+    valve.received.clear();
+    second.run(9UL * 60 * 1000);
+    check("  e poi lo si lascia dormire", valve.received.empty());
+  }
+  // Tuya a batteria, quello della casa: il riavvio e' solo nostro, lui non se ne accorge.
+  auto restored = [](const Fake &wall, bool heating) {
+    Device saved;
+    saved.ieee = wall.ieee;
+    saved.shortAddress = wall.shortAddress;
+    saved.capability = wall.capability;
+    saved.manufacturer = wall.manufacturer;
+    saved.model = wall.model;
+    saved.endpoints = wall.endpoints;
+    saved.address = 200;
+    classify(saved);
+    saved.ready = true;
+    applyDatapoints(saved, {{1, tuya::T_BOOL, 1, 1}, {16, tuya::T_VALUE, 205, 4}, {24, tuya::T_VALUE, 198, 4},
+                            {36, tuya::T_ENUM, heating ? 1 : 0, 1}});
+    return saved;
+  };
+  // Un messaggio suo: acceso, setpoint e temperatura, ma non se sta scaldando.
+  const uint8_t usual[] = {0x09, 0x51, 0x02, 0x00, 0x08, 1,  1, 0, 1, 1, 16, 2, 0, 4, 0, 0, 0, 205,
+                           24,   2,    0,    4,    0,    0,  0, 198};
+  {
+    Bench bench;
+    Fake wall = tuyaWall(82, "_TZE204_wc2w9t1s", false);
+    bench.radio.devices = {&wall};
+    bench.coordinator.restore({restored(wall, true)}, bench.now);
+    check("Tuya: subito quello che faceva prima", bench.command(200, 0x40, {}, 100) && bench.lastPoll(200)[4] == 1);
+    wall.points[36].second = 0;  // intanto ha smesso
+    bench.run(65000);
+    check("Tuya: poi quello che fa adesso", !bench.dev(wall).state.heating);
+  }
+  {
+    Bench bench;
+    Fake wall = tuyaWall(83, "_TZE204_wc2w9t1s", false);
+    bench.radio.devices = {&wall};
+    bench.coordinator.restore({restored(wall, false)}, bench.now);
+    bench.run(5000);
+    bench.coordinator.onMessage(wall.shortAddress, 1, tuya::CLUSTER, usual, sizeof(usual), 90);
+    check("Tuya: racconta il resto ma non se scalda", !bench.dev(wall).state.heating);
+    const int saves = bench.host.saves;
+    bench.run(80000);
+    check("Tuya: glielo si chiede lo stesso", bench.dev(wall).state.heating && sent(wall, tuya::CMD_DATA_QUERY) == 1);
+    check("Tuya: e lo si tiene da parte", bench.host.saves > saves);
+  }
+  {
+    // Lontano per un po': appena torna a farsi sentire glielo si richiede.
+    Bench bench;
+    Fake wall = tuyaWall(84, "_TZE204_wc2w9t1s", false);
+    bench.radio.devices = {&wall};
+    wall.alive = false;
+    bench.coordinator.restore({restored(wall, true)}, bench.now);
+    bench.run(9UL * 60 * 1000);
+    check("Tuya muto: per dieci minuti vale il ricordo", bench.dev(wall).state.heating);
+    bench.run(2UL * 60 * 1000);
+    check("Tuya muto: poi non lo si afferma piu'", !bench.dev(wall).state.heating && bench.lastPoll(200)[4] == 0);
+    wall.alive = true;
+    bench.coordinator.onMessage(wall.shortAddress, 1, tuya::CLUSTER, usual, sizeof(usual), 90);
+    bench.run(5000);
+    check("Tuya: appena parla glielo si chiede", bench.dev(wall).state.heating);
+  }
 }
 
 static void testTuya() {
@@ -1188,6 +1444,101 @@ static void testPairing() {
   check("indirizzi tutti diversi", used.size() == 32 && used.count(0) == 0);
 }
 
+class FakeConsole : public Console {
+ public:
+  std::string out;
+  bool external = false, up = true;
+  int restarts = 0, resets = 0;
+  void print(const std::string &text) override { out += text; }
+  std::string version() override { return "1.2.3"; }
+  std::string network() override { return "Rete attiva"; }
+  bool ready() override { return up; }
+  bool externalAntenna() override { return external; }
+  void setExternalAntenna(bool value) override { external = value; }
+  void restart() override { restarts++; }
+  void resetNetwork() override { resets++; }
+};
+
+static void testMenu() {
+  printf("Menu sulla console USB\n");
+  Bench bench;
+  Fake light = fake(90, {ep(1, 0x0051, {CL_BASIC, CL_ONOFF})});
+  light.attributes[{CL_ONOFF, 0}] = {T_BOOL, 1};
+  bench.join(light);
+  // Un tasto alla volta, come screen; oppure la riga intera, come la console dell'IDE.
+  for (const char *ending : {"", "\r\n", "\n"}) {
+    const std::string how = ending[0] == 0 ? " (tasti)" : " (righe)";
+    FakeConsole console;
+    Menu menu(bench.coordinator, console);
+    uint32_t now = 1000;
+    auto type = [&](const std::string &text) {
+      console.out.clear();
+      for (char item : text + ending) menu.key(item, now);
+      now += 1000;
+    };
+    auto shows = [&](const char *text) { return console.out.find(text) != std::string::npos; };
+    check("all'inizio messaggi dal vivo" + how, menu.live());
+    type("x");
+    check("un tasto apre il menu" + how, !menu.live() && shows("1.2.3") && shows("Antenna: interna") && shows("Dispositivi (1)"));
+    type("1");
+    check("elenco" + how, shows("Presa ") && shows("indirizzo 200") && shows("acceso") && shows("Scelta:"));
+    type("3");
+    check("antenna: scelta" + how, shows("Esterna"));
+    type("2");
+    check("antenna esterna" + how, console.external && shows("Antenna: esterna"));
+    type("3");
+    type("1");
+    check("antenna interna" + how, !console.external && shows("Antenna: interna"));
+    type("3");
+    type("7");
+    check("antenna: altro tasto, non cambia" + how, !console.external && !menu.live());
+    type("2");
+    check("pairing aperto" + how, bench.coordinator.pairingLeft() == 180 && shows("Chiudi il pairing"));
+    type("2");
+    check("pairing chiuso" + how, bench.coordinator.pairingLeft() == 0);
+    light.received.clear();
+    type("4");
+    check("rilettura" + how, shows("a 1 dispositivi") && !light.received.empty());
+    bench.run(200);
+    type("6");
+    type(ending[0] == 0 ? "9\r" : "9");
+    check("numero inesistente" + how, shows("non valido"));
+    type("6");
+    type(ending[0] == 0 ? "1\r" : "1");
+    check("togliere: chiede conferma" + how, shows("SI") && bench.coordinator.devices().size() == 1);
+    type(ending[0] == 0 ? "no\r" : "no");
+    check("togliere: annullato" + how, shows("Annullato") && bench.coordinator.devices().size() == 1);
+    type("9");
+    type(ending[0] == 0 ? "si\r" : "si");
+    check("rete: senza la parola non si cancella" + how, console.resets == 0 && shows("Annullato"));
+    type("9");
+    type(ending[0] == 0 ? "CANCELLO\b\x7f" "A\r" : "CANCELLA");
+    check("rete: con la parola giusta" + how, console.resets == (ending[0] == 0 ? 0 : 1));
+    if (menu.live()) type("x");
+    type("8");
+    check("riavvio" + how, console.restarts == 1 && menu.live());
+    type("x");
+    console.up = false;
+    type("1");
+    check("rete non pronta" + how, shows("non e' ancora pronta"));
+    type("7");
+    check("messaggi dal vivo" + how, menu.live());
+    type("x");
+    menu.tick(now + 1000);
+    check("resta aperto" + how, !menu.live());
+    menu.tick(now + 4UL * 60 * 1000);
+    check("si chiude da solo" + how, menu.live());
+  }
+  FakeConsole console;
+  Menu menu(bench.coordinator, console);
+  uint32_t now = 1000;
+  for (char item : std::string("x6")) menu.key(item, now += 1000);
+  for (char item : std::string("1\rsi\r")) menu.key(item, now += 1000);
+  check("tolto", bench.coordinator.devices().empty() && console.out.find("Tolto.") != std::string::npos);
+  for (int i = 0; i < 20000; i++) menu.key(static_cast<char>((i * 7919 + i / 13) & 0xFF), now += i % 500);
+  check("tasti a caso: nessun blocco", true);
+}
+
 static void testGarbage() {
   printf("Messaggi malformati\n");
   Bench bench;
@@ -1221,16 +1572,19 @@ int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   testLight();
   testPlugs();
+  testTruth();
   testDimmer();
   testShutter();
   testThermostat();
   testTuya();
+  testHeating();
   testSleeping();
   testFragile();
   testSensors();
   testRobustness();
   testRemoval();
   testPairing();
+  testMenu();
   testGarbage();
   printf("\n%d verifiche, %d errori\n", checks, failures);
   return failures == 0 ? 0 : 1;

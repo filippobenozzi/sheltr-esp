@@ -8,6 +8,7 @@
 #include "bus.h"
 #include "devices.h"
 #include "link_codec.h"
+#include "mqtt_bridge.h"
 #include "panel.h"
 #include "sequences.h"
 #include "settings.h"
@@ -16,6 +17,7 @@
 uint32_t g_millis = 1000;
 std::string HardwareSerial::in;
 int panel::reconfigured = 0;
+std::vector<uint8_t> mqtt::published;
 std::vector<String> sequences::stopped;
 void devices::setBoardOnline(uint8_t, bool, const String &) {}
 
@@ -40,6 +42,7 @@ struct Sent {
 std::vector<Sent> g_sent;            // quello che il gateway ha chiesto
 std::vector<std::string> g_devices;  // ieee che il coordinatore ha in elenco
 uint32_t g_uptime = 5;
+std::string g_antenna;  // vuota: coordinatore vecchio, che non la dice
 bool g_deaf = false;  // il messaggio "gone" si perde
 
 void reply(const char *sub, const std::string &body) {
@@ -54,7 +57,7 @@ void replyDevice(const std::string &ieee) {
                    (valve ? "202" : "201") + "}");
 }
 
-void replyInfo() { reply("info", "{\"fw\":\"0.8.0\",\"state\":\"ready\",\"channel\":15,\"pan\":\"1A2B\",\"up\":" + std::to_string(g_uptime) + "}"); }
+void replyInfo() { reply("info", "{\"fw\":\"0.8.0\",\"state\":\"ready\",\"channel\":15,\"pan\":\"1A2B\",\"up\":" + std::to_string(g_uptime) + (g_antenna.empty() ? "" : ",\"antenna\":\"" + g_antenna + "\"") + "}"); }
 
 void coordinator(const char *sub, const uint8_t *payload, size_t length, uint16_t, void *) {
   const std::string body(reinterpret_cast<const char *>(payload), length);
@@ -63,6 +66,12 @@ void coordinator(const char *sub, const uint8_t *payload, size_t length, uint16_
     replyInfo();
     for (const std::string &ieee : g_devices) replyDevice(ieee);
     reply("end", "{}");
+  }
+  if (strcmp(sub, "radio") == 0) {
+    JsonDocument doc;
+    deserializeJson(doc, body);
+    g_antenna = doc["antenna"] | "";
+    replyInfo();
   }
   if (strcmp(sub, "del") == 0) {
     JsonDocument doc;
@@ -209,6 +218,39 @@ int main() {
     reply("dev", "{\"ieee\":\"00124bfffe000004\",\"stage\":\"ready\",\"online\":true,\"kind\":\"input\",\"name\":\"Pulsante 0004\",\"address\":204}");
     run(100);
     check(zigbee::joined(joined) && joined.kind == "input" && joined.address == 0, "un pulsante non ha un indirizzo da mostrare");
+  }
+
+  // Un cambiamento raccontato da un dispositivo va subito al portale; quello di una scheda vera no.
+  {
+    const auto tell = [](uint8_t address) {
+      uint8_t frame[protocol::FRAME_LEN];
+      const uint8_t g[2] = {0x33, 1};
+      protocol::build(address, protocol::CMD_POLL, g, 2, frame);
+      reply("frame", std::string(reinterpret_cast<const char *>(frame), sizeof(frame)));
+      run(100);
+    };
+    mqtt::published.clear();
+    tell(203);
+    tell(7);
+    check(mqtt::published == std::vector<uint8_t>{203}, "stato spontaneo al portale, solo il suo");
+  }
+
+  // Antenna: si sceglie solo col coordinatore che la conosce.
+  {
+    const auto antenna = []() {
+      JsonDocument doc;
+      zigbee::statusJson(doc.to<JsonObject>());
+      return std::string(doc["antenna"] | "-");
+    };
+    check(!zigbee::setAntenna("external", error) && error.length() && count("radio") == 0 && antenna() == "-", "coordinatore vecchio: non si sceglie");
+    g_antenna = "internal";
+    replyInfo();
+    run(100);
+    check(antenna() == "internal", "antenna interna");
+    check(!zigbee::setAntenna("grande", error) && count("radio") == 0, "valore non valido");
+    check(zigbee::setAntenna("external", error) && antenna() == "external" && g_antenna == "external", "antenna esterna");
+    run(12000);
+    check(antenna() == "external", "e resta");
   }
 
   // Sparita dal coordinatore mentre si riavviava: resta solo la scheda, che si elimina.
