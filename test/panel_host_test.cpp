@@ -4,9 +4,11 @@
 
 #include <cstdio>
 #include <functional>
+#include <string>
 
 #include "panel_controls.h"
 #include "power_watch.h"
+#include "restart_chord.h"
 
 using panel::Controls;
 
@@ -142,6 +144,71 @@ int main() {
     bench.tap(&Controls::Raw::plus);
     bench.run(3500);
     check("a cavallo dell'azzeramento di millis()", bench.orders == 1 && bench.setpoint == 21.5f);
+  }
+
+  // I tre tasti insieme per dieci secondi: riavvio.
+  using panel::RestartChord;
+  struct Three {
+    RestartChord chord;
+    uint32_t now = 1000;
+    int fired = 0;
+    std::string shown;  // le cifre viste sul display
+    int last = -1;
+    void run(bool a, bool b, bool c, uint32_t ms) {
+      for (const uint32_t end = now + ms; now != end; now++) {
+        const bool done = chord.update(a, b, c, now);
+        fired += done;
+        const int left = done ? 0 : chord.counting() ? chord.secondsLeft(now) : -1;
+        if (left >= 0 && left != last) shown += std::to_string(left) + " ";
+        last = left;
+      }
+    }
+  };
+  {
+    Three keys;
+    keys.run(false, false, false, 500);
+    keys.run(true, false, false, 300);
+    keys.run(true, true, false, 300);
+    const bool before = !keys.chord.muted();
+    keys.run(true, true, true, 9990);
+    const bool almost = keys.fired == 0 && keys.chord.muted();
+    keys.run(true, true, true, 20);
+    check("tre tasti: conto da 10 a 0 e riavvio", before && almost && keys.fired == 1 && keys.shown == "10 9 8 7 6 5 4 3 2 1 0 ");
+    keys.run(true, true, true, 60000);
+    check("continuando a tenerli non si riavvia di nuovo", keys.fired == 1 && keys.chord.muted());
+    keys.run(false, false, false, 100);
+    check("lasciati: i tasti tornano a comandare", !keys.chord.muted());
+  }
+  {
+    Three keys;
+    keys.run(false, false, false, 500);
+    keys.run(true, true, true, 6000);
+    keys.run(true, false, true, 20);
+    const bool bounce = keys.chord.counting();
+    keys.run(true, true, true, 2000);
+    keys.run(true, false, true, 200);
+    const bool stopped = !keys.chord.counting() && keys.chord.muted();
+    keys.run(true, true, true, 20000);
+    check("un tasto lasciato annulla, un rimbalzo no", bounce && stopped && keys.fired == 0);
+    keys.run(false, false, false, 200);
+    keys.run(true, true, true, 10010);
+    check("dopo averli lasciati si puo' rifare", keys.fired == 1);
+  }
+  {
+    Three keys;
+    keys.run(true, true, true, 60000);
+    check("gia' premuti all'accensione: niente riavvii a ripetizione", keys.fired == 0 && !keys.chord.muted());
+    keys.run(false, false, false, 200);
+    keys.run(true, false, false, 5000);
+    keys.run(true, true, true, 20000);
+    check("un tasto tenuto da prima non conta", keys.fired == 0 && !keys.chord.muted());
+  }
+  {
+    Three keys;
+    keys.now = 0xFFFFFFFFu - 4000;
+    keys.run(false, false, false, 500);
+    keys.run(true, true, true, 10010);
+    check("riavvio a cavallo dell'azzeramento di millis()", keys.fired == 1);
   }
 
   using power::Watch;

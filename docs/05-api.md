@@ -95,7 +95,7 @@ In caso di scheda muta la risposta è `502` con `{"ok": false, "error": "Nessuna
 | `/api/sequences/<id>/run` | POST | avvia la sequenza |
 | `/api/sequences/run` | POST | `{"id":"buonanotte"}` |
 | `/api/sequences/stop` | POST | `{"id":"…"}` interrompe una sequenza, senza corpo le interrompe tutte |
-| `/api/inputs` | POST / PUT | `{"index":0,"name":"…","room":"…","favorite":true,"sequenceId":"…"}` |
+| `/api/inputs` | POST / PUT | richiede il [token di sistema](#sistema): `{"index":0,"name":"…","room":"…","favorite":true,"sequenceId":"…"}` |
 
 `GET /api/status` include `sequencer` con lo stato del runner (`running`, `runCount`, `active[]`,
 `lastError`), l'array `inputs` con lo stato dei contatti e, per ogni stanza, gli array `sequences` e
@@ -104,9 +104,11 @@ l'attività è recente: è il dato dietro il pallino verde dell'interfaccia.
 
 ## Configurazione
 
+Tutte queste rotte richiedono il [token di sistema](#sistema), nell'header `X-Sheltr-System`.
+
 | Rotta | Metodo | Descrizione |
 |---|---|---|
-| `/api/config` | GET | configurazione completa (password oscurate); con `?secrets=1` include le password ma richiede il token di sistema |
+| `/api/config` | GET | configurazione completa (password oscurate); con `?secrets=1` include le password |
 | `/api/config` | PUT / POST | applica e salva; accetta anche documenti parziali |
 | `/api/cloud/status` | GET | stato del collegamento a Smart Domo Cerebro: `state` (`off`, `connecting`, `pending`, `paired`, `denied`), `code` (`ESP-XXXXXX`), casa, ultimo errore |
 | `/api/cloud/connect` | POST | `{"transport":"tcp","host":"cloud.miodominio.it"}` oppure `{"transport":"usr"}`: collega al portale |
@@ -132,13 +134,13 @@ Il `PUT` accetta solo le sezioni presenti nel corpo: per cambiare il baudrate ba
 
 ```bash
 curl -X PUT http://cerebro.local/api/config \
-  -H 'Content-Type: application/json' \
+  -H "X-Sheltr-System: $TOKEN" -H 'Content-Type: application/json' \
   -d '{"bus":{"baud":19200}}'
 ```
 
 ## Zigbee
 
-Solo su Cerebro Remote (`features.zigbee` in `/api/meta`). Le risposte contengono lo stato aggiornato.
+Solo su Cerebro Remote (`features.zigbee` in `/api/meta`), con il [token di sistema](#sistema). Le risposte contengono lo stato aggiornato.
 
 | Metodo e percorso | Corpo | Effetto |
 |---|---|---|
@@ -146,8 +148,8 @@ Solo su Cerebro Remote (`features.zigbee` in `/api/meta`). Le risposte contengon
 | `POST /api/zigbee/pair` | `{"seconds": 180}` | apre la rete ai nuovi dispositivi (0 = chiude, massimo 600) |
 | `POST /api/zigbee/device` | `{"ieee": "00158d…", "name": "…", "address": 201, "scenario": 3}` | cambia nome, indirizzo o scenario; i campi assenti restano |
 | `POST /api/zigbee/retry` | `{"ieee": "00158d…"}` | ripete il riconoscimento |
-| `POST /api/zigbee/remove` | `{"ieee": "00158d…"}` | toglie il dispositivo dalla rete e la sua scheda |
-| `POST /api/zigbee/reset` | — | rifà la rete da zero (serve la password Sistema) |
+| `POST /api/zigbee/remove` | `{"ieee": "00158d…"}` | toglie il dispositivo dalla rete, la sua scheda e i collegamenti alla scheda (display, azioni nelle sequenze); chiude il pairing |
+| `POST /api/zigbee/reset` | — | rifà la rete da zero |
 
 `ieee` è l'indirizzo del dispositivo come compare in `GET /api/zigbee`: 16 cifre esadecimali.
 
@@ -156,8 +158,8 @@ I dispositivi si comandano con le rotte normali: per il resto dell'API sono sche
 ## Sistema
 
 Tutte queste rotte (tranne `/api/meta` e `/api/system/unlock`) richiedono il **token di sistema**,
-ottenuto con la password della sezione Sistema e da passare nell'header `X-Sheltr-System`
-(o come `?systemToken=`). Il token dura 30 minuti.
+ottenuto con la password di Configurazione e Sistema e da passare nell'header `X-Sheltr-System`
+(o come `?systemToken=`). Il token dura 30 minuti dall'ultima scrittura; ne valgono quattro insieme.
 
 | Rotta | Metodo | Descrizione |
 |---|---|---|
@@ -200,7 +202,7 @@ l'ID del dispositivo; attiva il login se vuoi usare username e password.
 |---|---|
 | `400` | payload non valido o parametri mancanti |
 | `401` | token assente o scaduto, oppure password errata |
-| `403` | sezione Sistema bloccata: serve il token di sistema |
+| `403` | rotta di Configurazione o Sistema: serve il token di sistema |
 | `404` | dispositivo/rotta inesistente |
 | `409` | una sequenza è già in esecuzione |
 | `500` | salvataggio configurazione o OTA fallito |

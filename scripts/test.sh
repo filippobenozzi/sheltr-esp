@@ -23,11 +23,12 @@ fi
 
 zigbee=boards/zigbee-coordinator/src
 # Da una copia: cosi' gli #include trovano le controfigure in test/stubs.
-mkdir "$work/schedules" "$work/settings"
+mkdir "$work/schedules" "$work/settings" "$work/zigbee_link"
 cp src/schedules.* "$work/schedules"
 cp src/settings.* src/json_utils.h src/board_pins.h "$work/settings"
+cp src/zigbee_link.* src/link_codec.* src/protocol.* src/settings.* src/json_utils.h src/board_pins.h "$work/zigbee_link"
 
-names="link smtp display panel onboard zigbee schedules settings"
+names="link smtp display panel onboard zigbee schedules settings zigbee_link"
 sources() {
   case "$1" in
     link) echo "-I src test/link_codec_host_test.cpp src/link_codec.cpp src/link_stream.cpp" ;;
@@ -38,6 +39,7 @@ sources() {
     zigbee) echo "-I $zigbee test/zigbee_coordinator_host_test.cpp $zigbee/zcl.cpp $zigbee/device.cpp $zigbee/tuya.cpp $zigbee/coordinator.cpp" ;;
     schedules) echo "-I $work/schedules -I test/stubs test/schedules_host_test.cpp $work/schedules/schedules.cpp" ;;
     settings) echo "-DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I $work/settings -I test/stubs/esp32 -I $json test/settings_host_test.cpp $work/settings/settings.cpp" ;;
+    zigbee_link) echo "-DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I $work/zigbee_link -I test/stubs/zigbee -I test/stubs/esp32 -I $json test/zigbee_link_host_test.cpp $work/zigbee_link/zigbee_link.cpp $work/zigbee_link/link_codec.cpp $work/zigbee_link/protocol.cpp $work/zigbee_link/settings.cpp" ;;
   esac
 }
 

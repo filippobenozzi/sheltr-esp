@@ -167,6 +167,39 @@ int main() {
   apply((many + "]}").c_str());
   check(cfg::config().boards.size() == cfg::MAX_BOARDS, "al massimo 32");
 
+  // Eliminare una scheda che altri usano: display e sequenze non restano a comandare il vuoto.
+  {
+    cfg::Config &all = cfg::config();
+    const auto step = [](const char *channel, uint16_t wait) {
+      cfg::SequenceStep item;
+      item.channelId = channel;
+      item.delaySec = wait;
+      return item;
+    };
+    const auto sequence = [](const char *id, std::vector<cfg::SequenceStep> steps) {
+      cfg::Sequence item;
+      item.id = item.name = id;
+      item.steps = steps;
+      return item;
+    };
+    all.sequences = {sequence("mista", {step("trv-c1", 5), step("b1-c1", 0), step("trv-c1", 0), step("", 3)}),
+                     sequence("sola", {step("trv-c1", 5), step("", 3)}), sequence("altra", {step("trv2-c1", 0)})};
+    all.display.showThermostat = true;
+    all.display.thermostat = "trv-c1";
+    const std::vector<String> touched = cfg::dropBoardLinks("trv");
+    check(touched.size() == 2 && touched[0] == "mista" && touched[1] == "sola", "sequenze toccate");
+    const std::vector<cfg::SequenceStep> &mixed = all.sequences[0].steps;
+    check(mixed.size() == 3 && !mixed[0].channelId.length() && mixed[0].delaySec == 5 && mixed[1].channelId == "b1-c1" && mixed[2].delaySec == 3,
+          "tolte le azioni, restano le attese");
+    check(all.sequences.size() == 3 && all.sequences[1].steps.empty(), "chi comandava solo quello resta, vuota");
+    check(all.sequences[2].steps.size() == 1, "un id che comincia uguale non c'entra");
+    check(!all.display.showThermostat && !all.display.thermostat.length(), "il display torna alla rete");
+    all.display.thermostat = "trv2-c1";
+    check(cfg::dropBoardLinks("trv").empty() && all.display.thermostat == "trv2-c1", "niente da togliere");
+    all.sequences.clear();
+    all.display.thermostat = "";
+  }
+
   // Togliere un modulo: non quelli della rete Zigbee.
   check(cfg::removeBoard("b1") && at(4) == nullptr, "tolto");
   check(!cfg::removeBoard("b1") && !cfg::removeBoard("radio") && at(201), "Zigbee resta");

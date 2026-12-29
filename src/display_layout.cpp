@@ -118,6 +118,24 @@ void centerBig(Canvas &out, size_t page, const std::string &text) {
   }
 }
 
+// Numero a tutto schermo, 48 pixel di altezza fra la riga in cima e quella in fondo.
+void centerHuge(Canvas &out, const std::string &text) {
+  size_t width = 0;
+  for (char c : text) width += bigWidth(c);
+  width -= text.empty() ? 0 : bigWidth(text.back()) - (text.back() == '1' ? 4 : 16);
+  size_t left = width * 2 < WIDTH ? (WIDTH / 2 - width) / 2 : 0;
+  uint32_t columns[WIDTH] = {};
+  for (char c : text) {
+    if (left < WIDTH) bigChar(columns, left, c);
+    left += bigWidth(c);
+  }
+  for (size_t x = 0; x < WIDTH; x++) {
+    for (size_t y = 0; y < 48; y++) {
+      if (columns[x / 2] & (1UL << (y / 2))) out.pages[1 + y / 8][x] |= static_cast<uint8_t>(1 << (y % 8));
+    }
+  }
+}
+
 // Testo a sinistra e a destra della stessa riga.
 void split(Canvas &out, size_t page, const std::string &left, const std::string &right) {
   print(out, page, left, 0);
@@ -199,6 +217,12 @@ std::string plain(const std::string &utf8) {
 
 void draw(const View &view, Canvas &out) {
   memset(&out, 0, sizeof(out));
+  if (view.countdown >= 0) {
+    center(out, 0, view.countdown > 0 ? "RIAVVIO FRA" : "RIAVVIO");
+    centerHuge(out, std::to_string(view.countdown > 99 ? 99 : view.countdown));
+    center(out, 7, view.countdown > 0 ? "Lascia: annulla" : "");
+    return;
+  }
   if (view.thermostat && view.pairingLeft == 0) {
     drawThermostat(view, out);
     return;

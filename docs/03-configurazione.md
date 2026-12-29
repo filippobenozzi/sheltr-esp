@@ -16,8 +16,8 @@ ripristino di fabbrica; le API lo ignorano se provi a cambiarlo. Il nome dell'im
 | Sezione | Contenuto |
 |---|---|
 | **Controllo** | preferiti e stanze; entrando in una stanza si vedono i suoi dispositivi e le sue sequenze |
-| **Configurazione** | nome e aspetto, WiFi, portale, alimentazione, display, relè e sonda, Zigbee, schede, ingressi, sequenze, colori, Home Assistant |
-| **Sistema** *(protetta da password)* | stato, bus seriale, orologio, rete, accesso, avvisi via email, diagnostica frame, aggiornamento, backup, manutenzione |
+| **Configurazione** *(protetta da password)* | nome e aspetto, WiFi, portale, alimentazione, display, relè e sonda, Zigbee, schede, ingressi, sequenze, colori, Home Assistant |
+| **Sistema** *(stessa password)* | stato, bus seriale, orologio, rete, accesso e password, avvisi via email, diagnostica frame, aggiornamento, backup, manutenzione |
 
 Compaiono solo le voci che la scheda ha davvero: su Cerebro Lite non ci sono alimentazione, display, relè e Zigbee, su
 Cerebro Remote non si scelgono i pin, che sono quelli del circuito.
@@ -104,7 +104,7 @@ Il colore si cambia da *Configurazione → Colori stanze*: per ogni stanza compa
 palette e basta un clic per applicarlo (viene salvato subito, senza premere «Salva»). Da API:
 
 ```bash
-curl -X PUT http://cerebro.local/api/rooms/color \
+curl -X PUT http://cerebro.local/api/rooms/color -H "X-Sheltr-System: $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"room":"Cucina","color":"#d4e5f7"}'
 ```
@@ -309,10 +309,16 @@ nei due sensi.
 
 ## Sicurezza
 
-### Password della sezione Sistema
+### Password di Configurazione e Sistema
 
-La sezione **Sistema** è sempre protetta, anche senza login: contiene bus, rete, aggiornamento firmware,
-ripristino e console frame. Password di fabbrica **`Algo1962`**, modificabile in *Sistema → Accesso*. Lo sblocco vale 30 minuti e protegge anche le API corrispondenti:
+**Configurazione** e **Sistema** sono sempre protette, anche senza login, con **una sola password**: sbloccata una si
+apre anche l'altra. Di fabbrica è **`Algo1962`** e si cambia in *Sistema → Password di Configurazione e Sistema*; è
+uguale per tutti e scritta qui, quindi conviene cambiarla. *Controllo* resta aperto: comandi, preferiti e sequenze non
+la chiedono, gli orari dei canali sì.
+
+Lo sblocco vale 30 minuti dall'ultima modifica. Se scade mentre si sta cambiando qualcosa, le modifiche non salvate
+si ritrovano rimettendo la password. Cambiandola, chi era entrato da altri dispositivi deve rifarlo. Protegge anche le
+API corrispondenti:
 
 ```bash
 TOKEN=$(curl -s -X POST http://cerebro.local/api/system/unlock \
@@ -323,7 +329,7 @@ curl -H "X-Sheltr-System: $TOKEN" http://cerebro.local/api/system
 
 Unica eccezione: quando il dispositivo è in **modalità hotspot**, `/api/wifi/scan` e `/api/wifi/connect`
 restano liberi, altrimenti il primo provisioning sarebbe impossibile (l'access point ha già la sua
-password).
+password). In *Configurazione* si vede solo il pannello WiFi, il resto dopo aver messo la password.
 
 ### Login generale
 
@@ -351,15 +357,15 @@ Da *Sistema → Backup configurazione*:
 Da riga di comando:
 
 ```bash
-# backup (le password sono oscurate)
-curl http://cerebro.local/api/config > cerebro-config.json
+# backup (le password sono oscurate); TOKEN: vedi «Password di Configurazione e Sistema»
+curl -H "X-Sheltr-System: $TOKEN" http://cerebro.local/api/config > cerebro-config.json
 
-# backup completo (richiede la sezione Sistema sbloccata)
+# backup completo
 curl -H "X-Sheltr-System: $TOKEN" 'http://cerebro.local/api/config?secrets=1' > cerebro-config.json
 
 # ripristino
 curl -X PUT http://cerebro.local/api/config \
-  -H 'Content-Type: application/json' \
+  -H "X-Sheltr-System: $TOKEN" -H 'Content-Type: application/json' \
   --data-binary @cerebro-config.json
 ```
 

@@ -66,8 +66,8 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
    avvio non c'è nessuna scheda preconfigurata.
 5. **Opzionale**: attiva MQTT per Home Assistant e/o il collegamento a Smart Domo Cerebro.
 
-> La sezione **Sistema** (bus, rete, aggiornamento firmware, manutenzione) è protetta da una password
-> dedicata — di fabbrica `Algo1962` — modificabile da *Sistema → Accesso*.
+> **Configurazione** e **Sistema** sono protette dalla stessa password — di fabbrica `Algo1962` — da cambiare in
+> *Sistema → Password di Configurazione e Sistema*.
 
 ## Struttura del repository
 

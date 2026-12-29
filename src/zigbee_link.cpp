@@ -14,7 +14,9 @@
 #include "json_utils.h"
 #include "link_codec.h"
 #include "mqtt_bridge.h"
+#include "panel.h"
 #include "schedules.h"
+#include "sequences.h"
 #include "settings.h"
 
 namespace zigbee {
@@ -30,6 +32,8 @@ constexpr uint32_t SAVE_DELAY_MS = 2000;
 constexpr uint32_t CLOCK_INTERVAL_MS = 3600000;  // l'ora al coordinatore, per i termostati Tuya
 constexpr uint32_t CLOCK_RETRY_MS = 10000;       // finche' non la sappiamo nemmeno noi
 constexpr size_t MAX_BOARDS = 32;
+constexpr size_t MAX_REMOVED = 32;
+constexpr uint32_t REMOVE_RETRY_MS = 5000;
 
 struct Device {
   String ieee;
@@ -98,6 +102,14 @@ String g_lastJoined;
 String g_lastError;
 bool g_savePending = false;
 uint32_t g_saveAt = 0;
+
+// Tolti da qui: se il coordinatore li ha ancora, o li riaccoglie, li si toglie di nuovo. Uno
+// che dormiva puo' non aver sentito l'ordine di uscire.
+struct Removed {
+  String ieee;
+  uint32_t askedAt = 0;
+};
+std::vector<Removed> g_removed;
 
 void writeSerial(const char *frame, size_t length, void *) {
   g_serial->write(reinterpret_cast<const uint8_t *>(frame), length);
@@ -168,6 +180,8 @@ void addBusyAddresses(JsonDocument &doc) {
 }
 
 void sendHello() {
+  // La risposta e' l'elenco completo: chi non c'e' piu' si toglie alla fine.
+  for (Device &device : g_devices) device.listed = false;
   JsonDocument doc;
   addBusyAddresses(doc);
   sendJson("hello", doc);
@@ -277,15 +291,42 @@ void syncBoard(const Device &device) {
   scheduleSave();
 }
 
+// Una scheda che se ne va: chi la usava non deve restare a comandare qualcosa che non c'e'.
+void dropLinks(const String &boardId) {
+  for (const String &sequence : cfg::dropBoardLinks(boardId)) sequences::stop(sequence);
+}
+
 void removeBoard(const String &ieee) {
   std::vector<cfg::Board> &boards = cfg::config().boards;
   for (size_t i = 0; i < boards.size(); i++) {
     if (boards[i].zigbee != ieee) continue;
     devices::setBoardOnline(boards[i].address, false, F("Dispositivo Zigbee rimosso"));
+    dropLinks(boards[i].id);
     boards.erase(boards.begin() + i);
+    panel::reconfigure();
     scheduleSave();
     return;
   }
+}
+
+Removed *removed(const String &ieee) {
+  for (Removed &item : g_removed) {
+    if (item.ieee == ieee) return &item;
+  }
+  return nullptr;
+}
+
+void askRemoval(const String &ieee) {
+  Removed *item = removed(ieee);
+  if (item == nullptr) {
+    if (g_removed.size() >= MAX_REMOVED) g_removed.erase(g_removed.begin());
+    g_removed.push_back({ieee, 0});
+    item = &g_removed.back();
+  }
+  item->askedAt = millis();
+  JsonDocument doc;
+  doc["ieee"] = ieee;
+  sendJson("del", doc);
 }
 
 // ------------------------------------------------------- messaggi del coordinatore
@@ -313,6 +354,10 @@ void handleInfo(JsonDocument &doc) {
 void handleDevice(JsonDocument &doc) {
   const String ieee = doc["ieee"] | "";
   if (ieee.length() != 16) return;
+  if (const Removed *gone = removed(ieee)) {
+    if (millis() - gone->askedAt >= REMOVE_RETRY_MS) askRemoval(ieee);
+    return;
+  }
   Device *device = find(ieee);
   const bool isNew = device == nullptr;
   if (isNew) {
@@ -401,7 +446,8 @@ void handleMessage(const Message &message) {
     }
     removeBoard(ieee);
   } else if (message.sub == "fail") {
-    g_lastError = doc["error"] | "";
+    // "Non trovato" per uno gia' tolto non e' un errore.
+    if (removed(doc["ieee"] | "") == nullptr) g_lastError = doc["error"] | "";
   } else if (message.sub == "lost") {
     const Device *device = find(doc["ieee"] | "");
     if (device != nullptr) schedules::commandLost(device->address);
@@ -461,7 +507,6 @@ void loop() {
   }
   if (g_info.state == "offline" && static_cast<int32_t>(now - g_nextHelloAt) >= 0) {
     g_nextHelloAt = now + HELLO_INTERVAL_MS;
-    for (Device &device : g_devices) device.listed = false;
     sendHello();
   }
   if (g_info.state == "ready" && static_cast<int32_t>(now - g_nextClockAt) >= 0) sendClock();
@@ -584,7 +629,10 @@ bool pair(uint16_t seconds, String &error) {
   sendJson("pair", doc);
   g_pairing = seconds > 0;
   g_pairingUntil = millis() + seconds * 1000UL;
-  if (seconds > 0) g_lastJoined = "";
+  if (seconds > 0) {
+    g_lastJoined = "";
+    g_removed.clear();  // adesso puo' rientrare chiunque
+  }
   g_lastError = "";
   return true;
 }
@@ -666,18 +714,19 @@ bool retry(const String &ieee, String &error) {
 }
 
 bool remove(const String &ieee, String &error) {
-  if (find(ieee) != nullptr) {
-    if (!requireReady(error)) return false;
-    JsonDocument doc;
-    doc["ieee"] = ieee;
-    sendJson("del", doc);
-    return true;  // la scheda sparisce alla conferma del coordinatore
-  }
-  if (cfg::findBoardByZigbee(ieee) == nullptr) {
+  const Device *device = find(ieee);
+  if (device == nullptr && cfg::findBoardByZigbee(ieee) == nullptr) {
     error = F("Dispositivo Zigbee non trovato");
     return false;
   }
-  removeBoard(ieee);  // era rimasta solo la scheda
+  if (device != nullptr) {
+    if (!requireReady(error)) return false;
+    // Appena mandato via si rimette spesso in cerca di una rete: col pairing aperto rientrerebbe.
+    if (g_pairing && !pair(0, error)) return false;
+    g_devices.erase(g_devices.begin() + (device - g_devices.data()));
+  }
+  askRemoval(ieee);  // anche se era rimasta solo la scheda: il coordinatore potrebbe averlo ancora
+  removeBoard(ieee);
   return true;
 }
 
@@ -690,13 +739,25 @@ bool reset(String &error) {
   doc["confirm"] = true;
   sendJson("reset", doc);
   g_devices.clear();
+  g_removed.clear();
   g_pairing = false;
   std::vector<cfg::Board> &boards = cfg::config().boards;
   for (size_t i = boards.size(); i-- > 0;) {
-    if (boards[i].zigbee.length()) boards.erase(boards.begin() + i);
+    if (!boards[i].zigbee.length()) continue;
+    dropLinks(boards[i].id);
+    boards.erase(boards.begin() + i);
   }
+  panel::reconfigure();
   scheduleSave();
   return true;
+}
+
+void restart() {
+  if (g_serial == nullptr) return;
+  JsonDocument doc;
+  doc["confirm"] = true;
+  sendJson("restart", doc);
+  g_serial->flush();
 }
 
 bool checkBoards(JsonObjectConst config, String &error) {
@@ -796,6 +857,7 @@ bool configure(const String &, JsonObjectConst, String &error) { return unavaila
 bool retry(const String &, String &error) { return unavailable(error); }
 bool remove(const String &, String &error) { return unavailable(error); }
 bool reset(String &error) { return unavailable(error); }
+void restart() {}
 bool checkBoards(JsonObjectConst, String &) { return true; }
 void configChanged() {}
 void statusJson(JsonObject out) { out["available"] = false; }

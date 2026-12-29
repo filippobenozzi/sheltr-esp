@@ -295,6 +295,12 @@
   .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border-bottom: 1px solid var(--border); padding: 0.5rem 1rem; }
   .dialog-head strong { font-size: 1.25rem; font-weight: 400; }
   .days { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+  .links { margin: 0 0 1rem; padding: 0; list-style: none; }
+  .links li { border-left: 3px solid var(--pending); padding: 0.375rem 0.75rem; margin-bottom: 0.5rem; font-size: 0.875rem; }
+  .links strong { display: block; font-weight: 600; }
+
+  /* Senza password di Configurazione resta solo il WiFi, e solo dall'hotspot. */
+  #view-config.locked > :not(.always) { display: none; }
   .days button { min-height: 2rem; padding: 0 0.5rem; font-size: 0.75rem; }
   .entry { border: 1px solid var(--border); padding: 0.75rem; margin-bottom: 0.5rem; }
 
@@ -455,6 +461,7 @@
         <div class="field"><label for="cfg-display-thermostat">Termostato da comandare</label><select id="cfg-display-thermostat"></select></div>
         <p class="muted" style="margin:0">Tasto sinistro <strong>−</strong>, destro <strong>+</strong>, centrale <strong>accende e spegne</strong>. Tenendo premuto quello centrale si rivede l'indirizzo di rete.</p>
       </div>
+      <p class="muted" style="margin:0.5rem 0 0">Tutti e tre i tasti premuti insieme per 10 secondi <strong>riavviano il gateway</strong>, con il conto alla rovescia sul display.</p>
     </section>
 
     <section class="panel hidden" id="panel-onboard">
@@ -557,23 +564,25 @@
     </section>
   </div>
 
+  <!-- ----------------------------------- password di Configurazione e Sistema -->
+  <div id="view-lock" class="hidden">
+    <section class="panel center-card">
+      <h2>Sezione protetta</h2>
+      <p class="muted">Configurazione e Sistema si aprono con la stessa password.</p>
+      <div class="field"><label for="system-pass">Password</label><input id="system-pass" type="password" autocomplete="off" /></div>
+      <button class="primary" id="btn-system-unlock">Sblocca</button>
+    </section>
+  </div>
+
   <!-- --------------------------------------------------------------- sistema -->
   <div id="view-system" class="hidden">
-    <div id="system-lock">
-      <section class="panel center-card">
-        <h2>Sezione protetta</h2>
-        <p class="muted">La sezione Sistema contiene bus, rete, aggiornamento firmware e manutenzione. Inserisci la password per accedere.</p>
-        <div class="field"><label for="system-pass">Password Sistema</label><input id="system-pass" type="password" autocomplete="off" /></div>
-        <button class="primary" id="btn-system-unlock">Sblocca</button>
-      </section>
-    </div>
 
     <div id="system-content" class="hidden">
       <section class="panel">
         <h2>Stato del sistema</h2>
         <dl class="kv" id="system-kv"></dl>
         <div class="row" style="margin-top:0.75rem">
-          <button id="btn-system-lock" class="small">Blocca sezione</button>
+          <button id="btn-system-lock" class="small">Blocca Configurazione e Sistema</button>
         </div>
       </section>
 
@@ -663,8 +672,16 @@
         <div class="fields" style="margin-top:0.75rem">
           <div class="field auth-field"><label for="cfg-auth-user">Utente</label><input id="cfg-auth-user" type="text" autocomplete="off" autocapitalize="none" /></div>
           <div class="field auth-field"><label for="cfg-auth-pass">Password</label><input id="cfg-auth-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
-          <div class="field"><label for="cfg-system-pass">Password della sezione Sistema</label><input id="cfg-system-pass" type="password" autocomplete="new-password" placeholder="invariata" /></div>
         </div>
+      </section>
+
+      <section class="panel">
+        <h2>Password di Configurazione e Sistema</h2>
+        <div class="fields">
+          <div class="field"><label for="system-pass-new">Nuova password</label><input id="system-pass-new" type="password" autocomplete="new-password" /></div>
+          <div class="field"><label for="system-pass-again">Ripeti la password</label><input id="system-pass-again" type="password" autocomplete="new-password" /></div>
+        </div>
+        <button id="btn-system-pass">Cambia password</button>
       </section>
 
       <section class="panel">
@@ -787,6 +804,19 @@
   </div>
 </dialog>
 
+<dialog id="remove-dialog">
+  <div class="dialog-head"><strong id="remove-title"></strong></div>
+  <div class="dialog-body">
+    <p id="remove-text" style="margin-top:0"></p>
+    <p id="remove-links-title" style="font-weight:600;margin-bottom:0.5rem">Collegamenti che cambiano:</p>
+    <ul class="links" id="remove-links"></ul>
+    <div class="row">
+      <button class="danger" id="remove-confirm"></button>
+      <button id="remove-cancel">Annulla</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="sequence-dialog">
   <div class="dialog-head">
     <strong id="sequence-title">Sequenza</strong>
@@ -858,6 +888,7 @@
     saved: "",  // configurazione come sul gateway: diversa da quella a schermo = da salvare
     cloud: null,
     wifiOpen: false,
+    afterUnlock: null,  // quello che si stava facendo quando e' servita la password
   };
 
   const $ = (id) => document.getElementById(id);
@@ -956,9 +987,7 @@
     }
     if (response.status === 401) throw new Error(data.error || "Password non valida");
     if (response.status === 403) {
-      state.systemToken = "";
-      localStorage.removeItem("sheltr_system");
-      if (state.view === "system") renderSystemGate();
+      forgetSystemToken();
       throw new Error(data.error || "Sezione protetta");
     }
     if (!response.ok) throw new Error(data.error || ("Errore HTTP " + response.status));
@@ -976,23 +1005,70 @@
     for (const button of $("tabs").querySelectorAll("button")) {
       button.classList.toggle("active", button.dataset.view === view);
     }
-    if (view === "config" && !state.config) loadConfig().catch((error) => toast(error.message, true));
+    renderGate();
+    if (view === "control" || !state.systemToken) return;
+    if (!state.config) loadConfig().catch((error) => toast(error.message, true));
+    if (view === "config") loadCloudStatus().catch(() => {});
+    else loadSystem().catch(() => {});
+    loadZigbee().catch(() => {});
+  }
+
+  // Configurazione e Sistema si aprono con la stessa password. Le modifiche non ancora salvate
+  // restano dove sono: se l'accesso scade si ritrovano rimettendo la password.
+  function renderGate() {
+    const locked = state.view !== "control" && !state.systemToken;
+    $("view-lock").classList.toggle("hidden", !locked);
+    $("view-config").classList.toggle("locked", locked);
+    $("system-content").classList.toggle("hidden", locked);
     updateSaveBar();
-    if (view === "config") {
-      loadCloudStatus().catch(() => {});
-      loadZigbee().catch(() => {});
+  }
+
+  function forgetSystemToken() {
+    state.systemToken = "";
+    localStorage.removeItem("sheltr_system");
+    if ($("view-login").classList.contains("hidden")) renderGate();
+  }
+
+  async function unlock() {
+    const button = $("btn-system-unlock");
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const data = await api("/api/system/unlock", { method: "POST", body: { password: $("system-pass").value } });
+      state.systemToken = data.token;
+      localStorage.setItem("sheltr_system", state.systemToken);
+      $("system-pass").value = "";
+      if (!state.config) await loadConfig();
+      setView(state.view);
+      const next = state.afterUnlock;
+      state.afterUnlock = null;
+      if (next) next();
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      button.disabled = false;
     }
-    if (view === "system") {
-      renderSystemGate();
-      if (state.systemToken) {
-        loadSystem().catch(() => {});
-        loadZigbee().catch(() => {});
-      }
+  }
+
+  async function changeSystemPassword() {
+    const password = $("system-pass-new").value.trim();
+    if (password.length < 4) { toast("La password deve avere almeno 4 caratteri", true); return; }
+    if (password !== $("system-pass-again").value.trim()) { toast("Le due password non sono uguali", true); return; }
+    const button = $("btn-system-pass");
+    button.disabled = true;
+    try {
+      await api("/api/config", { method: "PUT", body: { auth: { systemPassword: password } } });
+      $("system-pass-new").value = $("system-pass-again").value = "";
+      toast("Password cambiata per Configurazione e Sistema");
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      button.disabled = false;
     }
   }
 
   function showLogin() {
-    for (const name of ["control", "config", "system"]) $("view-" + name).classList.add("hidden");
+    for (const name of ["control", "config", "system", "lock"]) $("view-" + name).classList.add("hidden");
     $("view-login").classList.remove("hidden");
     $("savebar").classList.add("hidden");
   }
@@ -1064,6 +1140,7 @@
     $("btn-wifi-forget").classList.toggle("hidden", !saved || open);
     // Appena acceso, dall'hotspot, il WiFi è la prima cosa da fare.
     const panel = $("panel-wifi");
+    panel.classList.toggle("always", network.interface === "hotspot");
     if (setup && panel.previousElementSibling) panel.parentNode.prepend(panel);
   }
 
@@ -1522,7 +1599,18 @@
   }
 
   async function openProfile(item) {
-    if (!state.config) await loadConfig();
+    if (!state.systemToken) {
+      state.afterUnlock = () => openProfile(item);
+      setView("config");
+      toast("Per cambiare gli orari serve la password");
+      return;
+    }
+    try {
+      if (!state.config) await loadConfig();
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    }
     const found = findConfigChannel(item.id);
     if (!found) { toast("Canale non trovato in configurazione", true); return; }
     openProfileDialog(found.board, found.channel);
@@ -2196,7 +2284,6 @@
     $("cfg-auth-enabled").checked = config.auth.enabled;
     $("cfg-auth-user").value = config.auth.username || "";
     $("cfg-auth-pass").value = "";
-    $("cfg-system-pass").value = "";
 
     renderBoards();
     renderSequences();
@@ -2231,7 +2318,7 @@
   }
 
   function updateSaveBar() {
-    const visible = (state.view === "config" || (state.view === "system" && state.systemToken)) && isDirty();
+    const visible = state.view !== "control" && Boolean(state.systemToken) && isDirty();
     $("savebar").classList.toggle("hidden", !visible);
   }
 
@@ -2513,10 +2600,10 @@
         apSsid: $("cfg-ap-ssid").value,
         apFallback: $("cfg-ap-fallback").checked,
       }, "cfg-ap-pass", "apPassword"),
-      auth: withPassword(withPassword({
+      auth: withPassword({
         enabled: $("cfg-auth-enabled").checked,
         username: $("cfg-auth-user").value,
-      }, "cfg-auth-pass"), "cfg-system-pass", "systemPassword"),
+      }, "cfg-auth-pass"),
       email: withPassword({
         enabled: $("cfg-email-enabled").checked,
         host: $("cfg-email-host").value.trim(),
@@ -2688,21 +2775,138 @@
 
   function renderZigbeeDevices() {
     const container = $("zb-devices");
-    // Non si ridisegna sotto le dita di chi sta scrivendo.
+    // Non si ridisegna sotto le dita di chi sta scrivendo o premendo un pulsante, e solo se e'
+    // cambiato qualcosa: un pulsante sostituito mentre lo si preme non fa niente.
     if (container.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
-    container.innerHTML = "";
+    if (container.querySelector("button:active")) return;
     const zigbee = state.zigbee || {};
+    const drawn = JSON.stringify([zigbee.devices, zigbee.orphans, [...state.zigbeeEdits]], (key, value) => key === "seenSec" ? undefined : value);
+    if (drawn === renderZigbeeDevices.drawn) return;
+    renderZigbeeDevices.drawn = drawn;
+    container.innerHTML = "";
     for (const device of zigbee.devices || []) container.appendChild(zigbeeBox(device));
     for (const orphan of zigbee.orphans || []) {
       const box = el("div", "board");
       const head = el("div", "board-head");
       head.appendChild(el("strong", null, orphan.name));
       const remove = el("button", "small danger", "Elimina scheda");
-      remove.addEventListener("click", () => zigbeeAction("remove", { ieee: orphan.ieee }, "Scheda eliminata"));
+      remove.addEventListener("click", () => removeZigbee(orphan, true));
       head.appendChild(remove);
       box.appendChild(head);
       box.appendChild(el("p", "muted", "Indirizzo " + orphan.address + ": il dispositivo non è nella rete Zigbee. Abbinalo di nuovo per ritrovare stanza e profili, oppure elimina la scheda."));
       container.appendChild(box);
+    }
+  }
+
+  // Il canale e' di una di queste schede.
+  function channelOf(boards, channelId) {
+    return Boolean(channelId) && boards.some((board) => board.id === channelId.replace(/-c\d+$/, ""));
+  }
+
+  // Che cosa usa le schede (o gli scenari) che si stanno per togliere, e che fine fa: le stesse
+  // regole con cui il gateway poi fa pulizia (cfg::dropBoardLinks).
+  function linksOf(boards, devices) {
+    const config = state.config || {};
+    const links = [];
+    const display = config.display || {};
+    if (display.showThermostat && channelOf(boards, display.thermostat)) {
+      links.push(["Display", "mostra questo termostato: tornerà alla schermata di rete, e i tre tasti torneranno ingressi."]);
+    }
+    for (const sequence of config.sequences || []) {
+      const name = "Sequenza «" + (sequence.name || sequence.id) + "»";
+      const steps = sequence.steps || [];
+      const lost = steps.filter((step) => channelOf(boards, step.channelId)).length;
+      if (lost && steps.some((step) => step.channelId && !channelOf(boards, step.channelId))) {
+        links.push([name, (lost === 1 ? "la sua azione su questo dispositivo viene tolta" : "le sue " + lost + " azioni su questo dispositivo vengono tolte") + ", il resto continua a funzionare."]);
+      } else if (lost) {
+        const starters = (config.inputs || []).filter((input) => input.enabled && input.sequenceId === sequence.id).map((input) => input.name);
+        if (sequence.schedule && sequence.schedule.enabled && (sequence.schedule.entries || []).length) starters.push("orario");
+        if (sequence.busTrigger) starters.push("comando bus AA" + String(sequence.busTrigger).padStart(2, "0"));
+        links.push([name, "non comanda altro: resta vuota e non farà più niente." + (starters.length ? " Oggi la avvia: " + starters.join(", ") + "." : "")]);
+      }
+      const buttons = devices.filter((device) => device.scenario && device.scenario === sequence.busTrigger);
+      if (buttons.length) links.push([name, "non partirà più da " + buttons.map((device) => "«" + (device.name || device.ieee) + "»").join(", ") + "."]);
+    }
+    for (const board of boards) {
+      for (const channel of board.channels || []) {
+        const profile = channel.profile || {};
+        if (profile.enabled && (profile.entries || []).length) links.push(["Orari di «" + channel.name + "»", "vengono eliminati."]);
+      }
+    }
+    if (boards.length && config.mqtt && config.mqtt.enabled && config.mqtt.discovery) {
+      links.push(["Home Assistant", "le sue entità spariscono: le automazioni che le usano vanno sistemate là."]);
+    }
+    return links;
+  }
+
+  // Chiede conferma dicendo che cosa si porta dietro. Non `confirm()`: nei browser dentro le
+  // app spesso non compare, e il pulsante sembra non funzionare.
+  function confirmRemoval(title, text, action, links) {
+    const dialog = $("remove-dialog");
+    if (dialog.open) return Promise.resolve(false);
+    $("remove-title").textContent = title;
+    $("remove-text").textContent = text;
+    $("remove-confirm").textContent = action;
+    $("remove-links-title").classList.toggle("hidden", !links.length);
+    const list = $("remove-links");
+    list.innerHTML = "";
+    for (const [what, effect] of links) {
+      const item = document.createElement("li");
+      item.appendChild(el("strong", null, what));
+      item.appendChild(document.createTextNode(effect));
+      list.appendChild(item);
+    }
+    return new Promise((resolve) => {
+      dialog.returnValue = "";
+      dialog.onclose = () => resolve(dialog.returnValue === "yes");
+      dialog.showModal();
+      $("remove-cancel").focus();
+    });
+  }
+
+  // I collegamenti si leggono dalla configurazione a schermo; se non c'e' niente da salvare la
+  // si rilegge prima, perche' puo' averla cambiata il portale.
+  async function removeZigbee(device, orphan) {
+    try {
+      if (!isDirty()) await loadConfig();
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    }
+    const name = device.name || device.ieee;
+    const boards = (state.config.boards || []).filter((board) => board.zigbee === device.ieee);
+    const links = linksOf(boards, orphan ? [] : [device]);
+    const text = orphan ? "La scheda viene eliminata, con stanza e preferiti."
+      : "Esce dalla rete Zigbee" + (boards.length ? " e la sua scheda viene eliminata, con stanza e preferiti" : "") + ". Per riusarlo va abbinato di nuovo.";
+    if (!await confirmRemoval((orphan ? "Eliminare la scheda «" : "Rimuovere «") + name + "»?", text + (links.length ? "" : " Non ha altri collegamenti."),
+      orphan ? "Elimina" : "Rimuovi", links)) return;
+    state.zigbeeEdits.delete(device.ieee);
+    await zigbeeAction("remove", { ieee: device.ieee }, "«" + name + "» " + (orphan ? "eliminata" : "rimosso"));
+  }
+
+  async function resetZigbee() {
+    const boards = ((state.config && state.config.boards) || []).filter((board) => board.zigbee);
+    const links = linksOf(boards, (state.zigbee && state.zigbee.devices) || []);
+    if (!await confirmRemoval("Rifare la rete Zigbee da zero?", "Tutti i dispositivi vanno abbinati di nuovo, e le loro schede vengono eliminate, con stanze e preferiti.",
+      "Rifai la rete", links)) return;
+    if (await zigbeeAction("reset", {}, "Rete Zigbee in ricostruzione")) await mergeZigbeeBoards().catch(() => {});
+  }
+
+  // Il gateway ha tolto queste schede e i collegamenti: anche qui, altrimenti il prossimo
+  // Salva li rimetterebbe.
+  function dropBoardLinks(boards) {
+    const config = state.config;
+    if (config.display && channelOf(boards, config.display.thermostat)) {
+      config.display.thermostat = "";
+      config.display.showThermostat = false;
+    }
+    if (channelOf(boards, $("cfg-display-thermostat").value)) setSeg("cfg-display-mode", "info");
+    for (const sequence of config.sequences || []) {
+      const steps = sequence.steps || [];
+      if (!steps.some((step) => channelOf(boards, step.channelId))) continue;
+      const left = steps.filter((step) => !channelOf(boards, step.channelId) || step.delaySec > 0)
+        .map((step) => channelOf(boards, step.channelId) ? { channelId: "", action: "", value: 0, delaySec: step.delaySec } : step);
+      sequence.steps = left.some((step) => step.channelId) ? left : [];
     }
   }
 
@@ -2718,11 +2922,7 @@
       actions.appendChild(retry);
     }
     const remove = el("button", "small danger", "Rimuovi");
-    remove.addEventListener("click", () => {
-      if (!confirm("Rimuovere «" + (device.name || device.ieee) + "» dalla rete Zigbee? La sua scheda, con stanza e profili, viene eliminata.")) return;
-      state.zigbeeEdits.delete(device.ieee);
-      zigbeeAction("remove", { ieee: device.ieee }, "Rimozione in corso");
-    });
+    remove.addEventListener("click", () => removeZigbee(device, false));
     actions.appendChild(remove);
     head.appendChild(actions);
     box.appendChild(head);
@@ -2846,7 +3046,10 @@
         });
         return board;
       });
+      const removed = (state.config.boards || []).filter((board) => board.zigbee && !fresh.some((item) => item.id === board.id));
       state.config.boards = (state.config.boards || []).filter((board) => !board.zigbee).concat(merged);
+      if (removed.length) dropBoardLinks(removed);
+      renderDisplayChoice();
       renderBoards();
       renderSequences();
       renderRoomColors();
@@ -2926,7 +3129,8 @@
       const response = await fetch("/api/wifi/connect", {
         method: "POST",
         headers: Object.assign({ "Content-Type": "application/json" },
-          state.token ? { Authorization: "Bearer " + state.token } : {}),
+          state.token ? { Authorization: "Bearer " + state.token } : {},
+          state.systemToken ? { "X-Sheltr-System": state.systemToken } : {}),
         body: JSON.stringify({ ssid, password: $("wifi-pass").value }),
       });
       const data = await response.json();
@@ -3035,12 +3239,6 @@
   }
 
   // ------------------------------------------------------------------ sistema
-
-  function renderSystemGate() {
-    const unlocked = Boolean(state.systemToken);
-    $("system-lock").classList.toggle("hidden", unlocked);
-    $("system-content").classList.toggle("hidden", !unlocked);
-  }
 
   // Diagnostica delle notifiche email: dice a colpo d'occhio se il gateway le sta
   // mandando lui o se le lascia al portale.
@@ -3199,15 +3397,12 @@
 
   async function loadMeta() {
     state.meta = await api("/api/meta");
-    if (!state.meta.systemUnlocked && state.systemToken) {
-      state.systemToken = "";
-      localStorage.removeItem("sheltr_system");
-    }
     renderHeader();
     if (state.meta.authRequired && !state.meta.authenticated) {
       showLogin();
       return false;
     }
+    if (!state.meta.systemUnlocked && state.systemToken) forgetSystemToken();
     return true;
   }
 
@@ -3232,7 +3427,7 @@
 
   function bindEvents() {
     for (const button of $("tabs").querySelectorAll("button")) {
-      button.addEventListener("click", () => setView(button.dataset.view));
+      button.addEventListener("click", () => { state.afterUnlock = null; setView(button.dataset.view); });
     }
 
     $("refresh-icon").appendChild(icon("refresh"));
@@ -3272,26 +3467,13 @@
       showLogin();
     });
 
-    $("btn-system-unlock").addEventListener("click", async () => {
-      try {
-        const data = await api("/api/system/unlock", { method: "POST", body: { password: $("system-pass").value } });
-        state.systemToken = data.token;
-        localStorage.setItem("sheltr_system", state.systemToken);
-        $("system-pass").value = "";
-        renderSystemGate();
-        if (!state.config) await loadConfig();
-        await loadSystem();
-        toast("Sezione Sistema sbloccata");
-      } catch (error) {
-        toast(error.message, true);
-      }
-    });
-
+    $("btn-system-unlock").addEventListener("click", unlock);
+    $("system-pass").addEventListener("keydown", (event) => { if (event.key === "Enter") unlock(); });
+    $("btn-system-pass").addEventListener("click", changeSystemPassword);
     $("btn-system-lock").addEventListener("click", async () => {
       try { await api("/api/system/lock", { method: "POST" }); } catch (error) { /* ignora */ }
-      state.systemToken = "";
-      localStorage.removeItem("sheltr_system");
-      renderSystemGate();
+      if (!isDirty()) state.config = null;
+      forgetSystemToken();
     });
 
     $("btn-add-board").addEventListener("click", () => {
@@ -3358,10 +3540,9 @@
 
     $("btn-zb-pair").addEventListener("click", () => zigbeeAction("pair", { seconds: 180 }));
     $("btn-zb-stop").addEventListener("click", () => zigbeeAction("pair", { seconds: 0 }));
-    $("btn-zb-reset").addEventListener("click", async () => {
-      if (!confirm("Rifare la rete Zigbee da zero? Tutti i dispositivi vanno abbinati di nuovo e le loro schede, con stanze e profili, vengono eliminate.")) return;
-      if (await zigbeeAction("reset", {}, "Rete Zigbee in ricostruzione")) await mergeZigbeeBoards().catch(() => {});
-    });
+    $("btn-zb-reset").addEventListener("click", resetZigbee);
+    $("remove-confirm").addEventListener("click", () => $("remove-dialog").close("yes"));
+    $("remove-cancel").addEventListener("click", () => $("remove-dialog").close(""));
 
     $("btn-frame").addEventListener("click", async () => {
       try {
@@ -3641,7 +3822,7 @@
   // Il controllo si aggiorna spesso: il pallino di attività sul bus dura pochi secondi.
   setInterval(refreshControl, 4000);
   setInterval(() => {
-    if (document.hidden || state.view !== "config") return;
+    if (document.hidden || state.view !== "config" || !state.systemToken) return;
     loadCloudStatus().catch(() => {});
     loadZigbee().catch(() => {});
   }, 3000);

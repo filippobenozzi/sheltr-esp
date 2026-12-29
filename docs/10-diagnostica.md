@@ -66,11 +66,16 @@ Vuol dire che il filesystem non è montato: in *Sistema → Stato* la voce **Fil
 l'etichetta sbagliata. Aggiorna il firmware; se il problema resta, riflasha `sheltr-esp-merged.bin` da
 seriale (riscrive anche la tabella delle partizioni) oppure esegui un `erase_flash` prima del flash.
 
-### Non riesco ad aprire la sezione Sistema
+### Non riesco ad aprire Configurazione o Sistema
 
-È protetta dalla password dedicata (di fabbrica `Algo1962`). Se l'hai cambiata e non la ricordi, l'unica
+Sono protette dalla stessa password (di fabbrica `Algo1962`). Se l'hai cambiata e non la ricordi, l'unica
 via è il ripristino: riflasha il firmware ed esegui `erase_flash` per cancellare la configurazione
 salvata.
+
+### Un dispositivo Zigbee rimosso non esce dalla sua rete
+
+Se dormiva o era spento non ha sentito l'ordine di uscire: sparisce subito dal gateway, e appena si rifà vivo gli viene
+ripetuto. Non rientra nell'elenco finché non si riapre l'abbinamento. Per usarlo subito altrove, fai il suo ripristino.
 
 ### Lo stato nell'interfaccia non cambia
 

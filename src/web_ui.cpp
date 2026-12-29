@@ -43,7 +43,8 @@ struct Session {
 };
 
 Session g_sessions[4];
-Session g_systemSessions[2];  // accesso alla sezione Sistema (password dedicata)
+Session g_systemSessions[4];  // accesso a Configurazione e Sistema (password dedicata)
+constexpr uint32_t SYSTEM_SESSION_MS = 30UL * 60UL * 1000UL;
 
 // Print che spedisce la risposta a blocchi: evita di tenere in RAM l'intero JSON di stato.
 class ChunkedPrint : public Print {
@@ -178,14 +179,24 @@ String systemToken() {
   return String();
 }
 
-bool systemUnlocked() { return tokenValidIn(g_systemSessions, 2, systemToken()); }
+bool systemUnlocked() { return tokenValidIn(g_systemSessions, 4, systemToken()); }
 
-// La sezione Sistema (bus, rete, OTA, manutenzione, frame grezzi) è sempre protetta
-// dalla password dedicata, anche quando il login generale è disattivato.
+// Configurazione (schede, dispositivi Zigbee, sequenze, portale) e Sistema (bus, rete, OTA,
+// manutenzione, frame grezzi) sono sempre protette da un'unica password dedicata, anche quando
+// il login generale è disattivato.
 bool requireSystem() {
   if (!requireAuth()) return false;
-  if (systemUnlocked()) return true;
-  sendError(403, F("Sezione Sistema protetta: inserisci la password"));
+  if (systemUnlocked()) {
+    // Finché si cambia qualcosa l'accesso non scade; le letture periodiche non contano.
+    if (g_server.method() != HTTP_GET) {
+      const String token = systemToken();
+      for (Session &session : g_systemSessions) {
+        if (session.token == token) session.expiresAt = millis() + SYSTEM_SESSION_MS;
+      }
+    }
+    return true;
+  }
+  sendError(403, F("Sezione protetta: inserisci la password"));
   return false;
 }
 
@@ -492,12 +503,10 @@ void handleRawFrame() {
 // ------------------------------------------------------------ configurazione
 
 void handleGetConfig() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
 
-  // `?secrets=1` esporta anche le password: serve per un backup davvero ripristinabile,
-  // quindi è consentito solo con la sezione Sistema sbloccata.
+  // `?secrets=1` esporta anche le password: serve per un backup davvero ripristinabile.
   const bool wantSecrets = g_server.hasArg("secrets") && g_server.arg("secrets") != "0";
-  if (wantSecrets && !requireSystem()) return;
 
   JsonDocument doc(&SpiRamAllocator::instance());
   JsonObject root = doc.to<JsonObject>();
@@ -513,15 +522,24 @@ void handleGetConfig() {
   out.finish();
 }
 
+constexpr size_t SYSTEM_PASSWORD_MIN = 4;
+
 void handlePutConfig() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
 
   const Fingerprint before = fingerprint();
   const devices::FixedSnapshot fixedBefore;
+  const String passwordBefore = cfg::config().auth.systemPassword;
 
   String error;
+  String password = body["auth"]["systemPassword"] | "";
+  password.trim();
+  if (password.length() > 0 && password.length() < SYSTEM_PASSWORD_MIN) {
+    sendError(400, F("La password di Configurazione e Sistema deve avere almeno 4 caratteri"));
+    return;
+  }
   if (!zigbee::checkBoards(body.as<JsonObjectConst>(), error) ||
       !cfg::applyJson(body.as<JsonObjectConst>(), error)) {
     sendError(400, error);
@@ -533,6 +551,13 @@ void handlePutConfig() {
   if (!cfg::save()) {
     sendError(500, F("Salvataggio configurazione fallito"));
     return;
+  }
+  if (cfg::config().auth.systemPassword != passwordBefore) {
+    // Password cambiata: chi era entrato con quella di prima, altrove, deve rifarlo.
+    const String token = systemToken();
+    for (Session &session : g_systemSessions) {
+      if (session.token != token) session = Session();
+    }
   }
   // Le impostazioni di rete si applicano solo al riavvio: lo segnaliamo all'interfaccia.
   const bool restartRequired = applyRuntimeConfig(before);
@@ -548,7 +573,7 @@ void handlePutConfig() {
 // Il gateway si presenta al portale e compare fra i dispositivi in attesa; da li'
 // l'installatore lo aggiunge a una casa. Nessun codice, nessuna credenziale.
 void handleCloudConnect() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   cfg::CloudCfg &cloud = cfg::config().cloud;
@@ -587,7 +612,7 @@ void handleCloudConnect() {
 
 // Stato del collegamento col portale (per la sezione del portale dell'interfaccia).
 void handleCloudStatus() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument status(&SpiRamAllocator::instance());
   mqtt::statusJson(status.to<JsonObject>());
   JsonDocument out(&SpiRamAllocator::instance());
@@ -597,7 +622,7 @@ void handleCloudStatus() {
 
 // Scollega dal portale (l'abbinamento resta: ricollegandosi si torna nella stessa casa).
 void handleCloudDisconnect() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   cfg::config().cloud.enabled = false;
   if (!cfg::save()) {
     sendError(500, F("Salvataggio configurazione fallito"));
@@ -610,7 +635,7 @@ void handleCloudDisconnect() {
 }
 
 void handleRoomColor() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   const String room = bodyString(body, "room");
@@ -739,10 +764,9 @@ void handleSequenceStop() {
   sendOk();
 }
 
-// Assegnazione della sequenza a un ingresso: si fa dal Controllo, quindi non
-// richiede la password di Sistema (i parametri elettrici sì).
+// Assegnazione della sequenza a un ingresso, senza rimandare tutta la configurazione.
 void handleInputAssign() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   const int index = body["index"].is<int>() ? body["index"].as<int>() : -1;
@@ -929,12 +953,12 @@ void handleSystemUnlock() {
   const String password = bodyString(body, "password");
   if (!password.length() || password != cfg::config().auth.systemPassword) {
     delay(400);  // rallenta i tentativi a forza bruta
-    sendError(401, F("Password Sistema non valida"));
+    sendError(401, F("Password non valida"));
     return;
   }
   JsonDocument doc(&SpiRamAllocator::instance());
   doc["ok"] = true;
-  doc["token"] = issueToken(g_systemSessions, 2, 30UL * 60UL * 1000UL);
+  doc["token"] = issueToken(g_systemSessions, 4, SYSTEM_SESSION_MS);
   doc["expiresInSec"] = 1800;
   sendJson(200, doc);
 }
@@ -1135,7 +1159,7 @@ void handleOtaUpload() {
     }
     if (!systemUnlocked()) {
       g_otaError = true;
-      g_otaMessage = F("Sezione Sistema protetta: inserisci la password");
+      g_otaMessage = F("Sezione protetta: inserisci la password");
       return;
     }
     if (updater::busy()) {
@@ -1184,7 +1208,7 @@ void handleOtaFinish() {
 // ----------------------------------------------------------- dispositivi Zigbee
 
 void handleZigbeeStatus() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument doc(&SpiRamAllocator::instance());
   doc["ok"] = true;
   zigbee::statusJson(doc["zigbee"].to<JsonObject>());
@@ -1200,7 +1224,7 @@ void sendZigbeeResult(bool ok, const String &error) {
 }
 
 void handleZigbeePair() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   const int seconds = body["seconds"].is<int>() ? body["seconds"].as<int>() : 180;
@@ -1209,7 +1233,7 @@ void handleZigbeePair() {
 }
 
 void handleZigbeeDevice() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   String error;
@@ -1218,7 +1242,7 @@ void handleZigbeeDevice() {
 }
 
 void handleZigbeeRetry() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   String error;
@@ -1226,14 +1250,14 @@ void handleZigbeeRetry() {
 }
 
 void handleZigbeeRemove() {
-  if (!requireAuth()) return;
+  if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   String error;
   sendZigbeeResult(zigbee::remove(bodyString(body, "ieee"), error), error);
 }
 
-// Rifare la rete scollega tutti i dispositivi: serve la password della sezione Sistema.
+// Rifare la rete scollega tutti i dispositivi.
 void handleZigbeeReset() {
   if (!requireSystem()) return;
   String error;

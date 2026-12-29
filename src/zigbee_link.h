@@ -42,8 +42,12 @@ bool pair(uint16_t seconds, String &error);
 // Campi ammessi: name, address, scenario.
 bool configure(const String &ieee, JsonObjectConst values, String &error);
 bool retry(const String &ieee, String &error);
+// Toglie il dispositivo, la sua scheda e i collegamenti alla scheda (display, sequenze). Se non
+// ha sentito l'ordine di uscire, quando si ripresenta gli viene ripetuto: rientra solo
+// riabbinandolo.
 bool remove(const String &ieee, String &error);
 bool reset(String &error);  // rifa' la rete da zero
+void restart();             // riavvia anche il coordinatore, prima di riavviare il gateway
 
 // Indirizzi delle schede vere in un documento di configurazione contro quelli Zigbee.
 bool checkBoards(JsonObjectConst config, String &error);

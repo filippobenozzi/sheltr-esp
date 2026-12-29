@@ -61,6 +61,7 @@ struct Fake {
   bool fragile = false;
   int loops = 0;
   bool restarted = false;
+  bool asleep = false;        // non sente l'ordine di uscire dalla rete
   bool silentReturn = false;  // rientra senza raccontare niente
   bool echoes = true;         // conferma le scritture
 };
@@ -108,8 +109,10 @@ class FakeRadio : public Radio {
     events.push_back([s](Coordinator &c) { c.onBound(s, true); });
   }
   void leave(uint16_t s, const Ieee &) override {
-    if (Fake *item = at(s)) item->left = true;
+    leaves++;
+    if (Fake *item = at(s)) item->left = !item->asleep;  // chi dorme non sente
   }
+  int leaves = 0;
   Ieee localAddress() override { return {1, 2, 3, 4, 5, 6, 7, 8}; }
 
   static void put(Bytes &out, uint64_t value, size_t size) {
@@ -770,7 +773,7 @@ static void testSleeping() {
   std::string error;
   wall.alive = false;
   bench.command(200, 0x5A, {25, 0});
-  check("rimosso con un comando in viaggio", bench.coordinator.remove(wall.ieee, error));
+  check("rimosso con un comando in viaggio", (bench.coordinator.remove(wall.ieee), bench.host.removed.size() == 1));
   bench.run(20000);
 
   // Valvola a batteria con i cluster standard: la conferma e' la risposta alla scrittura.
@@ -1056,8 +1059,65 @@ static void testRobustness() {
   second.run(2000);
   check("ritrovata con il suo stato", second.dev(light).online && second.dev(light).state.outputs == 1 && second.dev(light).name == name);
 
-  check("rimozione", second.coordinator.remove(light.ieee, error) && light.left && second.coordinator.devices().empty() && second.host.removed.size() == 1);
+  check("rimozione", (second.coordinator.remove(light.ieee), light.left) && second.coordinator.devices().empty() && second.host.removed.size() == 1);
   check("indirizzo sconosciuto", !second.command(50, 0x40, {}) && second.host.errors.size() == 1);
+}
+
+static void testRemoval() {
+  printf("Rimozione\n");
+  Bench bench;
+  Fake light = fake(12, {ep(1, 0x0100, {CL_BASIC, CL_ONOFF})});
+  bench.coordinator.pair(180, {});
+  bench.join(light);
+  light.asleep = true;
+  bench.coordinator.remove(light.ieee);
+  check("tolto anche se dorme", bench.coordinator.devices().empty() && !light.left && bench.host.removed.size() == 1);
+  check("il pairing si chiude", bench.coordinator.pairingLeft() == 0 && bench.radio.permits.back() == 0);
+  bench.run(10000);
+  bench.coordinator.onAnnounce(light.ieee, light.shortAddress, light.capability);
+  bench.run(5000);
+  check("se si ripresenta non rientra in elenco", bench.coordinator.devices().empty() && bench.radio.leaves == 2);
+
+  // Un riavvio del coordinatore non lo dimentica; quando parla e' sveglio, e stavolta esce.
+  Bench second;
+  second.radio.devices = {&light};
+  second.coordinator.restoreDismissed(bench.coordinator.dismissed());
+  second.coordinator.restore({}, second.now);
+  second.run(5000);
+  light.asleep = false;
+  const Bytes report = {0x18, 0x01, CMD_REPORT, 0x00, 0x00, T_BOOL, 0x01};
+  second.coordinator.onMessage(light.shortAddress, 1, CL_ONOFF, report.data(), report.size(), 100);
+  second.coordinator.onMessage(light.shortAddress, 1, CL_ONOFF, report.data(), report.size(), 100);
+  check("appena parla gli si ripete di uscire, una volta sola", light.left && second.radio.leaves == 1);
+  second.coordinator.onLeave(light.ieee, false);
+  check("uscito: non ci si pensa piu'", second.coordinator.dismissed().empty());
+
+  // Togliere e riabbinare: col pairing aperto torna come nuovo.
+  light.left = false;
+  light.asleep = true;
+  second.radio.devices.clear();
+  second.coordinator.pair(180, {});
+  second.join(light);
+  check("riabbinato", second.coordinator.devices().size() == 1 && second.dev(light).ready);
+  second.coordinator.remove(light.ieee);
+  second.coordinator.pair(180, {});
+  second.coordinator.onAnnounce(light.ieee, light.shortAddress, light.capability);
+  second.run(5000);
+  check("tolto e subito riabbinato", second.coordinator.devices().size() == 1 && second.coordinator.dismissed().empty());
+
+  // L'indirizzo breve di uno tolto passa a un altro: non si manda via quello sbagliato.
+  second.coordinator.remove(light.ieee);
+  Fake other = fake(13, {ep(1, 0x0100, {CL_BASIC, CL_ONOFF})});
+  other.shortAddress = light.shortAddress;
+  second.radio.devices.clear();
+  const int leaves = second.radio.leaves;
+  second.coordinator.pair(180, {});
+  second.join(other);
+  check("lo stesso indirizzo breve a un altro dispositivo", second.dev(other).ready && !other.left && second.radio.leaves == leaves);
+
+  const size_t removed = second.host.removed.size();
+  second.coordinator.remove(light.ieee);
+  check("togliere chi non c'e' piu' vale come tolto", second.host.removed.size() == removed + 1);
 }
 
 static void testPairing() {
@@ -1125,6 +1185,7 @@ int main() {
   testFragile();
   testSensors();
   testRobustness();
+  testRemoval();
   testPairing();
   testGarbage();
   printf("\n%d verifiche, %d errori\n", checks, failures);

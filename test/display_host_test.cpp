@@ -157,6 +157,25 @@ int main(int argc, char **argv) {
   draw(view, other);
   check("durante il pairing vince la schermata Zigbee", memcmp(&canvas, &other, sizeof(canvas)) == 0);
 
+  // Riavvio coi tre tasti: il conto alla rovescia copre qualunque schermata.
+  thermostat.countdown = 10;
+  draw(thermostat, canvas);
+  save(folder, "10-riavvio-10", canvas);
+  bool filled = true;
+  for (size_t page = 0; page < PAGES; page++) filled = filled && !pageEmpty(canvas, page);
+  view.countdown = 10;
+  draw(view, other);
+  check("conto alla rovescia sopra ogni schermata", filled && memcmp(&canvas, &other, sizeof(canvas)) == 0);
+  for (int second = 9; second >= 0; second--) {
+    view.countdown = second;
+    draw(view, canvas);
+    if (second == 7 || second == 1 || second == 0) save(folder, ("11-riavvio-" + std::to_string(second)).c_str(), canvas);
+    if (memcmp(&canvas, &other, sizeof(canvas)) == 0) filled = false;
+    other = canvas;
+  }
+  check("ogni secondo cambia", filled && pageEmpty(canvas, 7));
+  view.countdown = -1;
+
   check("accenti", plain("Perché Ü €") == "Perche U ?");
 
   // Testi impossibili: non si deve scrivere fuori dallo schermo.

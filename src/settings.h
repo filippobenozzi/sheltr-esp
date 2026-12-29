@@ -309,6 +309,12 @@ bool applyCloudSettings(JsonObjectConst input);
 // rete, rele' e sonda a bordo dalla configurazione del gateway.
 bool removeBoard(const String &id);
 
+// Toglie dal resto della configurazione i riferimenti ai canali di una scheda che si elimina:
+// il display torna alla schermata di rete, e nelle sequenze le sue azioni spariscono lasciando
+// le attese, cosi' il resto parte agli stessi tempi. Una sequenza che faceva solo quello resta,
+// vuota. Ritorna gli id delle sequenze cambiate.
+std::vector<String> dropBoardLinks(const String &boardId);
+
 // Utility condivise
 String slugify(const String &value, const String &fallback);
 String cleanText(const String &value, const String &fallback);

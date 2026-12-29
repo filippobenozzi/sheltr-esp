@@ -22,7 +22,7 @@ L'hotspot si accende quando non c'è connettività: **subito** se non c'è nessu
    `cerebro1234`.
 2. Un DNS interno risponde a qualunque dominio con `192.168.4.1`, quindi telefoni e computer aprono
    automaticamente il portale.
-3. Il pannello **Collega il dispositivo al WiFi** è il primo della pagina: scegli la rete fra quelle
+3. Il pannello **WiFi** è il primo della pagina e non chiede la password di Configurazione: scegli la rete fra quelle
    trovate, inserisci la password e premi **Collega**.
 4. Se la connessione riesce, dopo 20 secondi l'hotspot si spegne e il dispositivo resta raggiungibile su
    `http://cerebro.local` (o sull'IP mostrato nell'intestazione).
@@ -53,14 +53,14 @@ dns-sd -B _http._tcp                # macOS
 avahi-browse -rt _http._tcp         # Linux
 
 # stato rete completo
-curl http://cerebro.local/api/system | jq .network
+curl -H "X-Sheltr-System: $TOKEN" http://cerebro.local/api/system | jq .network
 
 # elenco reti WiFi viste dal dispositivo
-curl http://cerebro.local/api/wifi/scan | jq .
+curl -H "X-Sheltr-System: $TOKEN" http://cerebro.local/api/wifi/scan | jq .
 
 # connessione a una rete WiFi
 curl -X POST http://cerebro.local/api/wifi/connect \
-  -H 'Content-Type: application/json' \
+  -H "X-Sheltr-System: $TOKEN" -H 'Content-Type: application/json' \
   -d '{"ssid":"CasaMia","password":"segretissima"}'
 ```
 

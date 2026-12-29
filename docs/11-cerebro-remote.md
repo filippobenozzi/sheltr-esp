@@ -47,11 +47,12 @@ non ricevere le risposte.
 | In rete | nome del WiFi, **IP locale**, `cerebro.local`, dispositivi Zigbee |
 | Abbinamento in corso | conto alla rovescia e ultimo dispositivo trovato |
 | Modalità termostato | stanza, **temperatura** in grande, setpoint, acceso o spento |
+| Tre tasti premuti insieme | conto alla rovescia del [riavvio](#riavvio-coi-tasti) |
 
 In alto data e ora, in basso alimentazione (`RETE`, `BATTERIA` o `USB`) e temperatura della sonda sulla scheda.
 
-La password dell'hotspot è in chiaro sul display: chi vede il quadro può entrare nella configurazione
-quando il dispositivo è senza rete. Si cambia in *Sistema → Rete*.
+La password dell'hotspot è in chiaro sul display: chi vede il quadro può comandare la casa e cambiare il WiFi quando il
+dispositivo è senza rete; per il resto serve la password di Configurazione. Si cambia in *Sistema → Rete*.
 
 ### Modalità termostato
 
@@ -69,6 +70,15 @@ valore appena scelto parte subito quello; spegnendo lo si annulla.
 
 Tenendo premuto il tasto centrale per poco più di un secondo si rivedono per 15 secondi rete e indirizzo. Con la
 modalità attiva i tasti non fanno scattare gli ingressi 3–5.
+
+### Riavvio coi tasti
+
+Premi i tre tasti insieme e tienili **10 secondi**: il display conta da 10 a 0 e il gateway si riavvia, coordinatore
+Zigbee compreso (dalla 0.9.0). Lasciandone uno prima, non succede niente. Funziona con qualunque schermata, e anche se
+il display non risponde. Intanto i tasti non comandano il termostato né fanno partire sequenze: per questo la sequenza
+di un tasto parte quando lo si lascia, o dopo mezzo secondo se lo si tiene premuto.
+
+Col riavvio i relè a bordo si aprono; un termostato riprende da solo, un relè **on / off** resta spento.
 
 ## Alimentazione e batteria
 
@@ -104,7 +114,7 @@ Il DR154 e le schede stanno quindi sulla stessa linea, a **9600 8N1**: il gatewa
 ## Primo avvio
 
 1. Il display mostra l'hotspot `Cerebro-XXXX` e la sua password: collegati col telefono.
-2. Si apre da sola la pagina di configurazione, col pannello **Collega il dispositivo al WiFi**.
+2. Si apre da sola la pagina di configurazione, col pannello **WiFi**.
 3. Scegli la rete, scrivi la password, premi **Collega**.
 4. Il display passa a mostrare l'IP sulla rete di casa e l'hotspot si spegne.
 
@@ -116,6 +126,19 @@ In *Configurazione → Dispositivi Zigbee*:
 2. metti il dispositivo in abbinamento (di solito tenendo premuto il suo pulsante per 5–10 secondi);
 3. quando compare nell'elenco è già una **scheda del protocollo**: dagli un nome, e assegna la stanza
    nella sezione *Schede*.
+
+**Rimuovi** toglie il dispositivo e la sua scheda. Prima di farlo dice a che cosa è collegato e che fine fa:
+
+| Collegamento | Che cosa succede |
+|---|---|
+| termostato sul display | il display torna alla schermata di rete, i tasti tornano ingressi |
+| azioni in una sequenza | spariscono; le attese restano, così il resto parte agli stessi tempi |
+| sequenza che comandava solo quello | resta, ma vuota: non fa più niente |
+| orari del dispositivo | eliminati |
+| pulsante o sensore che avvia una sequenza | la sequenza resta, ma da lì non parte più |
+
+Un dispositivo a batteria che dorme può non sentire l'ordine di uscire: sparisce subito dall'elenco, e quando si sveglia
+gli viene ripetuto. Rientra solo riabbinandolo. Se l'abbinamento era aperto, rimuovendo un dispositivo si chiude.
 
 ### Come viene convertito
 

@@ -15,15 +15,38 @@ struct InputState {
   bool active = false;         // stato logico stabile (contatto chiuso)
   bool lastRaw = false;        // ultima lettura grezza
   uint32_t changedAt = 0;      // istante dell'ultima variazione grezza
+  uint32_t decideAt = 0;       // tasto premuto: quando si fa partire la sequenza (0 = niente)
   uint32_t triggerCount = 0;
   uint32_t lastTriggerAt = 0;
 };
 
 InputState g_states[cfg::INPUT_COUNT];
 
+// I tasti sotto il display premuti tutti e tre insieme riavviano: prima di far partire la
+// sequenza di un tasto si aspetta di vedere se arrivano gli altri. Una pressione breve parte
+// appena si lascia il tasto.
+constexpr uint32_t CHORD_WAIT_MS = 400;
+
 bool readActive(const cfg::InputCfg &config) {
   const int level = digitalRead(config.gpio);
   return config.activeLow ? level == LOW : level == HIGH;
+}
+
+void trigger(size_t index) {
+  InputState &state = g_states[index];
+  const cfg::InputCfg &item = cfg::config().inputs[index];
+  state.triggerCount++;
+  state.lastTriggerAt = millis();
+  notifier::inputTriggered(index);
+  if (!item.sequenceId.length()) {
+    log_i("Ingresso %u attivato: nessuna sequenza assegnata", static_cast<unsigned>(index + 1));
+    return;
+  }
+  String error;
+  const String source = String(F("ingresso ")) + (index + 1);
+  if (!sequences::start(item.sequenceId, source, error)) {
+    log_w("Ingresso %u: %s", static_cast<unsigned>(index + 1), error.c_str());
+  }
 }
 
 }  // namespace
@@ -36,7 +59,8 @@ void reconfigure() {
     // Rilascia il pin precedente se è cambiato o se l'ingresso è stato disattivato.
     const bool wanted = i < configured.size() && configured[i].enabled && configured[i].gpio >= 0;
     if (state.configured && (!wanted || state.gpio != configured[i].gpio)) {
-      pinMode(state.gpio, INPUT);
+      // I tasti sotto il display servono anche a ingresso spento.
+      pinMode(state.gpio, panel::isButton(state.gpio) ? INPUT_PULLUP : INPUT);
       state.configured = false;
       state.gpio = -1;
     }
@@ -49,6 +73,7 @@ void reconfigure() {
     state.lastRaw = readActive(item);
     state.active = state.lastRaw;
     state.changedAt = millis();
+    state.decideAt = 0;
     log_i("Ingresso %u su GPIO%d (%s, attivo %s)", static_cast<unsigned>(i + 1), item.gpio,
           item.pullup ? "pull-up" : "senza pull-up", item.activeLow ? "basso" : "alto");
   }
@@ -64,7 +89,18 @@ void loop() {
     InputState &state = g_states[i];
     if (!state.configured) continue;
     const cfg::InputCfg &item = configured[i];
-    if (panel::ownsButton(item.gpio)) continue;  // il tasto comanda il termostato sul display
+    if (panel::ownsButton(item.gpio)) {  // il tasto comanda il termostato sul display
+      state.decideAt = 0;
+      continue;
+    }
+    if (state.decideAt != 0) {
+      if (panel::buttonsMuted()) {
+        state.decideAt = 0;
+      } else if (!state.active || static_cast<int32_t>(now - state.decideAt) >= 0) {
+        state.decideAt = 0;
+        trigger(i);
+      }
+    }
 
     const bool raw = readActive(item);
     if (raw != state.lastRaw) {
@@ -78,18 +114,8 @@ void loop() {
     state.active = raw;
     if (!raw) continue;  // si avvia sul fronte di attivazione, non al rilascio
 
-    state.triggerCount++;
-    state.lastTriggerAt = now;
-    notifier::inputTriggered(i);
-    if (!item.sequenceId.length()) {
-      log_i("Ingresso %u attivato: nessuna sequenza assegnata", static_cast<unsigned>(i + 1));
-      continue;
-    }
-    String error;
-    const String source = String(F("ingresso ")) + (i + 1);
-    if (!sequences::start(item.sequenceId, source, error)) {
-      log_w("Ingresso %u: %s", static_cast<unsigned>(i + 1), error.c_str());
-    }
+    if (panel::isButton(item.gpio)) state.decideAt = (now + CHORD_WAIT_MS) | 1;
+    else trigger(i);
   }
 }
 

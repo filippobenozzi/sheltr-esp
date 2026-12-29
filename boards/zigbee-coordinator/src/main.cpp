@@ -220,6 +220,11 @@ void saveDevices() {
       for (uint16_t cluster : endpoint.out) entry["out"].add(cluster);
     }
   }
+  for (const zb::Coordinator::Dismissed &gone : g_coordinator.dismissed()) {
+    JsonObject item = doc["dismissed"].add<JsonObject>();
+    item["ieee"] = zb::ieeeText(gone.ieee);
+    item["short"] = gone.shortAddress;
+  }
   // Prima il file nuovo, poi lo scambio: un'interruzione di corrente non perde l'elenco.
   File file = LittleFS.open(STORE_TMP, "w");
   if (!file) return;
@@ -240,6 +245,15 @@ std::vector<zb::Device> loadDevices() {
     log_e("Elenco dispositivi illeggibile: %s", error.c_str());
     return out;
   }
+  std::vector<zb::Coordinator::Dismissed> dismissed;
+  for (JsonObjectConst item : doc["dismissed"].as<JsonArrayConst>()) {
+    zb::Coordinator::Dismissed gone;
+    if (!zb::parseIeee(item["ieee"] | "", gone.ieee)) continue;
+    gone.shortAddress = item["short"] | 0xFFFF;
+    dismissed.push_back(gone);
+    if (dismissed.size() >= zb::MAX_DISMISSED) break;
+  }
+  g_coordinator.restoreDismissed(std::move(dismissed));
   for (JsonObjectConst item : doc["devices"].as<JsonArrayConst>()) {
     zb::Device device;
     if (!zb::parseIeee(item["ieee"] | "", device.ieee)) continue;
@@ -333,6 +347,12 @@ void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, uint1
     g_coordinator.setClock(doc["utc"] | 0UL, doc["off"] | 0L);
     return;
   }
+  if (strcmp(sub, "restart") == 0) {
+    Serial.println("Riavvio chiesto dal gateway");
+    if (g_savePending || g_saveLater) saveDevices();
+    delay(50);
+    ESP.restart();
+  }
   if (strcmp(sub, "reset") == 0) {
     if (g_storageReady) LittleFS.remove(STORE);
     g_radio.factoryReset();
@@ -351,7 +371,7 @@ void onLinkMessage(const char *sub, const uint8_t *payload, size_t length, uint1
   } else if (strcmp(sub, "retry") == 0) {
     if (!g_coordinator.interviewAgain(ieee, error)) fail(text, error);
   } else if (strcmp(sub, "del") == 0) {
-    if (!g_coordinator.remove(ieee, error)) fail(text, error);
+    g_coordinator.remove(ieee);
   }
 }
 

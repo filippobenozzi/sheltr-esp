@@ -827,6 +827,42 @@ bool removeBoard(const String &id) {
   return false;
 }
 
+std::vector<String> dropBoardLinks(const String &boardId) {
+  const auto mine = [&boardId](const String &channelId) {
+    for (uint8_t channel = 1; channelId.length() && channel <= 8; channel++) {
+      if (entityId(boardId, channel) == channelId) return true;
+    }
+    return false;
+  };
+  if (mine(g_config.display.thermostat)) {
+    g_config.display.thermostat = "";
+    g_config.display.showThermostat = false;
+  }
+  std::vector<String> touched;
+  for (Sequence &sequence : g_config.sequences) {
+    bool changed = false;
+    bool acts = false;
+    std::vector<SequenceStep> steps;
+    for (const SequenceStep &step : sequence.steps) {
+      if (!mine(step.channelId)) {
+        acts |= step.channelId.length() > 0;
+        steps.push_back(step);
+        continue;
+      }
+      changed = true;
+      if (step.delaySec == 0) continue;
+      SequenceStep wait;
+      wait.delaySec = step.delaySec;
+      steps.push_back(wait);
+    }
+    if (!changed) continue;
+    if (!acts) steps.clear();
+    sequence.steps = steps;
+    touched.push_back(sequence.id);
+  }
+  return touched;
+}
+
 bool applyCloudSettings(JsonObjectConst input) {
   if (input.isNull()) return false;
 

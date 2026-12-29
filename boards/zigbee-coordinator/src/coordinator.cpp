@@ -9,6 +9,7 @@ using namespace zcl;
 
 namespace {
 
+constexpr uint32_t DISMISS_RETRY_MS = 3000;  // fra un ordine di uscire e l'altro
 constexpr uint32_t STEP_TIMEOUT_MS = 7000;     // le richieste ZDO scadono da sole in 5 s
 constexpr uint32_t MESSAGE_TIMEOUT_MS = 4000;
 constexpr uint8_t STEP_ATTEMPTS = 3;
@@ -209,6 +210,17 @@ void Coordinator::onAnnounce(const Ieee &ieee, uint16_t shortAddress, uint8_t ca
   // Lo short address puo' essere passato da un dispositivo a un altro.
   for (Device &item : devices_) {
     if (item.shortAddress == shortAddress && item.ieee != ieee) item.shortAddress = 0xFFFF;
+  }
+  for (Dismissed &item : dismissed_) {
+    if (item.shortAddress == shortAddress && item.ieee != ieee) item.shortAddress = 0xFFFF;
+  }
+  if (Dismissed *gone = dismissedBy(ieee)) {
+    if (!pairing_) {
+      gone->shortAddress = shortAddress;
+      dismiss(*gone);
+      return;
+    }
+    dismissed_.erase(dismissed_.begin() + (gone - dismissed_.data()));  // lo si sta riabbinando
   }
   Device *known = device(ieee);
   if (known != nullptr) {
@@ -476,6 +488,10 @@ void Coordinator::onBound(uint16_t shortAddress, bool ok) {
 }
 
 void Coordinator::onLeave(const Ieee &ieee, bool rejoin) {
+  if (Dismissed *gone = rejoin ? nullptr : dismissedBy(ieee)) {
+    dismissed_.erase(dismissed_.begin() + (gone - dismissed_.data()));
+    host_.save();
+  }
   Device *target = device(ieee);
   if (target == nullptr || rejoin) return;
   // Se n'e' andato da solo (reset sul dispositivo): lo si tiene in elenco, spento, cosi'
@@ -490,7 +506,13 @@ void Coordinator::onLeave(const Ieee &ieee, bool rejoin) {
 void Coordinator::onMessage(uint16_t shortAddress, uint8_t endpoint, uint16_t cluster,
                             const uint8_t *data, size_t length, uint8_t lqi) {
   Device *target = deviceByShort(shortAddress);
-  if (target == nullptr) return;
+  if (target == nullptr) {
+    // Uno tolto che parla ancora: adesso e' sveglio e l'ordine di uscire lo sente.
+    for (Dismissed &item : dismissed_) {
+      if (item.shortAddress == shortAddress && shortAddress != 0xFFFF) dismiss(item);
+    }
+    return;
+  }
   Header header;
   if (!parseHeader(data, length, header)) return;
   const uint8_t *payload = data + header.length;
@@ -1044,12 +1066,30 @@ bool Coordinator::configure(const Ieee &ieee, const std::string *name, int addre
   return true;
 }
 
-bool Coordinator::remove(const Ieee &ieee, std::string &error) {
-  Device *target = device(ieee);
-  if (target == nullptr) {
-    error = "dispositivo non trovato";
-    return false;
+Coordinator::Dismissed *Coordinator::dismissedBy(const Ieee &ieee) {
+  for (Dismissed &item : dismissed_) {
+    if (item.ieee == ieee) return &item;
   }
+  return nullptr;
+}
+
+void Coordinator::dismiss(Dismissed &item) {
+  if (now_ - item.askedAt < DISMISS_RETRY_MS) return;
+  item.askedAt = now_;
+  host_.trace(ieeeText(item.ieee) + " tolto ma ancora in rete: gli si ripete di uscire");
+  radio_.leave(item.shortAddress, item.ieee);
+}
+
+void Coordinator::remove(const Ieee &ieee) {
+  const Device *target = device(ieee);
+  if (target == nullptr) {
+    host_.deviceRemoved(ieee);
+    return;
+  }
+  if (pairing_) pair(0, {});
+  if (Dismissed *known = dismissedBy(ieee)) dismissed_.erase(dismissed_.begin() + (known - dismissed_.data()));
+  if (dismissed_.size() >= MAX_DISMISSED) dismissed_.erase(dismissed_.begin());
+  dismissed_.push_back({ieee, target->shortAddress, now_});
   if (target->shortAddress != 0xFFFF) radio_.leave(target->shortAddress, ieee);
   auto same = [&ieee](const auto &item) { return item.ieee == ieee; };
   interviews_.erase(std::remove_if(interviews_.begin(), interviews_.end(), same), interviews_.end());
@@ -1060,7 +1100,6 @@ bool Coordinator::remove(const Ieee &ieee, std::string &error) {
   devices_.erase(std::remove_if(devices_.begin(), devices_.end(), same), devices_.end());
   host_.save();
   host_.deviceRemoved(ieee);
-  return true;
 }
 
 bool Coordinator::interviewAgain(const Ieee &ieee, std::string &error) {

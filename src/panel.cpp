@@ -7,7 +7,9 @@
 #include "devices.h"
 #include "display.h"
 #include "panel_controls.h"
+#include "restart_chord.h"
 #include "settings.h"
+#include "zigbee_link.h"
 
 namespace panel {
 
@@ -27,6 +29,10 @@ Controls::Order g_order;
 uint32_t g_runAt = 0;
 bool g_failed = false;
 uint32_t g_failedUntil = 0;
+RestartChord g_chord;
+int g_countdown = -1;       // quello che mostra il display; -1 = nessun conto
+uint32_t g_restartAt = 0;   // 0 = nessun riavvio
+constexpr uint32_t RESTART_SHOWN_MS = 900;  // il tempo di leggere lo zero
 
 const String &target() { return cfg::config().display.thermostat; }
 
@@ -41,6 +47,30 @@ void check() {
 }
 
 bool pressed(int pin) { return digitalRead(pin) == LOW; }
+
+// true finche' i tasti sono della combinazione di riavvio.
+bool restartChord(uint32_t now) {
+  if (g_restartAt != 0) {
+    if (static_cast<int32_t>(now - g_restartAt) < 0) return true;
+    log_w("Riavvio chiesto dai tre tasti");
+    zigbee::restart();
+    delay(100);
+    ESP.restart();
+  }
+  const bool fired = g_chord.update(pressed(PIN_SW1), pressed(PIN_SW2), pressed(PIN_SW3), now);
+  if (fired) g_restartAt = (now + RESTART_SHOWN_MS) | 1;
+  const int countdown = fired ? 0 : g_chord.counting() ? g_chord.secondsLeft(now) : -1;
+  if (countdown != g_countdown) {
+    // Le pressioni con cui si e' cominciato non devono cambiare il termostato.
+    if (g_countdown < 0) {
+      g_controls = Controls();
+      g_order = Controls::Order();
+    }
+    g_countdown = countdown;
+    display::refresh();
+  }
+  return g_chord.muted() || fired;
+}
 
 }  // namespace
 
@@ -57,14 +87,16 @@ void reconfigure() {
 
 bool active() { return g_active; }
 
-bool ownsButton(int8_t gpio) {
-  return g_active && (gpio == PIN_SW1 || gpio == PIN_SW2 || gpio == PIN_SW3);
-}
+bool isButton(int8_t gpio) { return gpio == PIN_SW1 || gpio == PIN_SW2 || gpio == PIN_SW3; }
+
+bool ownsButton(int8_t gpio) { return g_active && isButton(gpio); }
+
+bool buttonsMuted() { return g_chord.muted(); }
 
 void loop() {
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - g_nextCheck) >= 0) check();
-  if (!g_active) return;
+  if (restartChord(now) || !g_active) return;
 
   const devices::ThermostatState *state = devices::thermostatState(target());
   Controls::Raw raw;
@@ -95,6 +127,7 @@ void loop() {
 }
 
 bool fill(display::View &view) {
+  view.countdown = g_countdown;
   if (!g_active || g_controls.info(millis())) return false;
   const devices::ThermostatState *state = devices::thermostatState(target());
   cfg::Board *board = nullptr;
@@ -135,6 +168,8 @@ void loop() {}
 void reconfigure() {}
 bool active() { return false; }
 bool ownsButton(int8_t) { return false; }
+bool isButton(int8_t) { return false; }
+bool buttonsMuted() { return false; }
 bool fill(display::View &) { return false; }
 }  // namespace panel
 

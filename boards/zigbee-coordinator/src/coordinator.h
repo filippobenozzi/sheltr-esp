@@ -15,6 +15,7 @@
 namespace zb {
 
 constexpr size_t MAX_DEVICES = 32;     // quante schede accetta il gateway
+constexpr size_t MAX_DISMISSED = 32;   // tolti di cui ci si ricorda
 constexpr uint8_t FIRST_ADDRESS = 200;  // le schede vere di solito stanno in basso
 constexpr uint8_t LAST_ADDRESS = 254;
 
@@ -78,8 +79,20 @@ class Coordinator {
   // I campi vuoti/negativi non si toccano.
   bool configure(const Ieee &ieee, const std::string *name, int address, int scenario,
                  std::string &error);
-  bool remove(const Ieee &ieee, std::string &error);
+  // Toglie un dispositivo e chiude il pairing, se era aperto: appena mandato via molti si
+  // rimettono da soli in cerca di una rete. Uno che non c'e' piu' vale come tolto.
+  void remove(const Ieee &ieee);
   bool interviewAgain(const Ieee &ieee, std::string &error);
+
+  // Chi e' stato tolto ma forse non l'ha sentito, perche' dormiva o era spento: appena si fa
+  // vivo lo si manda via di nuovo. Rientra solo col pairing aperto.
+  struct Dismissed {
+    Ieee ieee{};
+    uint16_t shortAddress = 0xFFFF;
+    uint32_t askedAt = 0;
+  };
+  const std::vector<Dismissed> &dismissed() const { return dismissed_; }
+  void restoreDismissed(std::vector<Dismissed> dismissed) { dismissed_ = std::move(dismissed); }
 
   const std::vector<Device> &devices() const { return devices_; }
   const Device *find(const Ieee &ieee) const;
@@ -175,6 +188,8 @@ class Coordinator {
     uint32_t statusAt = 0;
   };
 
+  Dismissed *dismissedBy(const Ieee &ieee);
+  void dismiss(Dismissed &item);
   Device *device(const Ieee &ieee);
   Device *deviceByShort(uint16_t shortAddress);
   Device *deviceByAddress(uint8_t address);
@@ -220,6 +235,7 @@ class Coordinator {
   std::vector<Delayed> delayed_;
   std::vector<Parcel> parcels_;
   std::vector<Presence> presence_;
+  std::vector<Dismissed> dismissed_;
   std::vector<uint8_t> busy_;
   uint32_t now_ = 0;
   uint8_t sequence_ = 0;

@@ -53,6 +53,8 @@ struct View {
   bool sending = false;
   bool failed = false;
 
+  int countdown = -1;  // riavvio coi tre tasti: secondi che mancano, prende tutto lo schermo
+
   unsigned tick = 0;  // avanza di uno ogni 3 s: scorre i testi troppo lunghi
 };
 
