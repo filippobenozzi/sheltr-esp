@@ -287,6 +287,14 @@ bool save();
 bool filesystemMounted();
 void resetDefaults(bool keepNetwork);
 
+// La configurazione salvata, messa da parte prima di una modifica che potrebbe isolare il gateway:
+// resta anche se si riavvia, finche' non la si toglie o non si torna a quella.
+bool keepBackup();
+bool hasBackup();
+void dropBackup();
+bool restoreBackup();  // dopo serve un riavvio
+bool backupRestored();  // l'ultima modifica messa alla prova e' stata annullata
+
 // Applica un documento JSON (dalla UI o da un backup) alla configurazione corrente.
 bool applyJson(JsonObjectConst input, String &error);
 void toJson(JsonObject out, bool includeSecrets);

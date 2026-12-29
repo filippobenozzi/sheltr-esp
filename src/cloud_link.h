@@ -46,6 +46,8 @@ uint32_t session();
 // Il portale ha risposto di recente: col modulo e' l'unico modo per sapere che il
 // ponte funziona davvero (la linea da sola non lo dice).
 bool alive();
+// Niente in partenza e niente che aspetti la conferma del portale.
+bool idle();
 bool enabled();
 bool viaModule();
 // Ogni quanto farsi sentire a linea ferma: con il DR154 ogni messaggio costa dati della SIM.

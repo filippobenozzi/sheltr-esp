@@ -4,6 +4,7 @@
 #include <ESPmDNS.h>
 #include <SPI.h>
 #include <WiFi.h>
+#include <esp_sntp.h>
 #include <time.h>
 
 #include "board_pins.h"
@@ -220,6 +221,15 @@ void loop() {
   }
 
   if ((g_ethConnected || g_wifiConnected) && !g_mdnsStarted) startMdns();
+}
+
+void reconfigureClock() {
+  g_ntpConfigured = false;
+  if (!cfg::config().ntp.enabled) {
+    esp_sntp_stop();
+    return;
+  }
+  if (online()) configureTime();
 }
 
 void startAccessPoint() {

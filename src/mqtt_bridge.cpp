@@ -14,6 +14,7 @@
 #include "onboard.h"
 #include "power.h"
 #include "protocol.h"
+#include "remote_admin.h"
 #include "sequences.h"
 #include "settings.h"
 #include "cloud_link.h"
@@ -52,6 +53,8 @@ uint32_t g_nextCloudStatePublish = 0;
 std::map<uint8_t, orders::Frame> g_cloudSent;
 bool g_discoveryPublished = false;
 bool g_cloudConfigPublished = false;
+bool g_cloudConfigPartial = false;  // mandata prima che il coordinatore elencasse i termostati
+uint32_t g_cloudConfigDue = 0;      // da rimandare a quest'ora: i dispositivi si presentano uno alla volta
 uint32_t g_localFailures = 0;
 String g_localError;
 String g_cloudError;
@@ -454,8 +457,18 @@ void cloudInstanceJson(JsonObject out) {
     if (board.zigbee.length()) item["zigbee"] = true;
     // Rele' e sonda a bordo: nel portale non si tolgono e non si spostano.
     if (board.onboard.length()) item["onboard"] = board.onboard;
-    if (board.kind == "thermostat" && (!board.zigbee.length() || zigbee::isListed(board.zigbee))) {
-      item["probe"] = devices::isProbe(board);
+    if (board.kind == "thermostat") {
+      if (board.zigbee.length() && !zigbee::isListed(board.zigbee)) {
+        g_cloudConfigPartial = true;
+      } else {
+        const bool probe = devices::isProbe(board);
+        item["probe"] = probe;
+        // Cosa sa fare: la stagione da scegliere, acceso e spento. Delle schede sul bus non si sa.
+        if (!probe && (board.zigbee.length() || board.onboard.length())) {
+          item["heatingOnly"] = zigbee::isHeatingOnly(board.zigbee);
+          item["onOff"] = board.onboard.length() > 0 || zigbee::hasOnOff(board.zigbee);
+        }
+      }
     }
     cfg::fixedJson(board, item);
     JsonArray channels = item["channels"].to<JsonArray>();
@@ -508,6 +521,8 @@ void publishCloudConfig() {
   if (!cloudReady()) return;
   JsonDocument doc(&SpiRamAllocator::instance());
   JsonObject root = doc.to<JsonObject>();
+  g_cloudConfigPartial = false;
+  g_cloudConfigDue = 0;
   cloudInstanceJson(root);
   String payload;
   payload.reserve(measureJson(doc) + 1);
@@ -610,6 +625,10 @@ void handleCloudAction(const uint8_t *payload, unsigned int length) {
     return;
   }
   const String action = doc["action"].is<const char *>() ? String(doc["action"].as<const char *>()) : String();
+  if (action.startsWith("esp.")) {
+    remote::handle(doc.as<JsonObjectConst>());
+    return;
+  }
   if (action == "sequence.run") {
     const String id = doc["id"].is<const char *>() ? String(doc["id"].as<const char *>()) : String();
     if (!id.length()) return;
@@ -711,6 +730,8 @@ void sendHello() {
   features.add("update");
   // Piu' trame in un messaggio, e l'esito di ognuna (evento "reply" per chi non ha eseguito).
   features.add("outcome");
+  // La sezione ESP: impostazioni, dispositivi Zigbee e statistiche (vedi remote_admin).
+  features.add("esp");
   if (power::available()) features.add("power");
   // Il DR154 sta sul bus delle schede: i testi non devono somigliare alle loro trame.
   if (cloudlink::viaModule() && SHELTR_USR_ON_BUS) root["sharedBus"] = true;
@@ -904,7 +925,13 @@ void publishPolled(const protocol::Frame &frame, uint32_t before) {
 
 void publishConfig() { publishCloudConfig(); }
 
+void thermostatKnown(bool changed) {
+  if (changed || g_cloudConfigPartial) g_cloudConfigDue = (millis() + 3000) | 1;
+}
+
 void publishEvent(const String &payload) { cloudlink::send("event", payload); }
+
+void publishReply(const String &payload) { cloudlink::send("event", payload, false); }
 
 void loop() {
   const cfg::Config &current = cfg::config();
@@ -947,7 +974,8 @@ void loop() {
   }
 
   if (cloudReady()) {
-    if (!g_cloudConfigPublished) publishCloudConfig();
+    const bool due = g_cloudConfigDue != 0 && static_cast<int32_t>(now - g_cloudConfigDue) >= 0;
+    if (!g_cloudConfigPublished || due) publishCloudConfig();
     scanStep();
 
     // Qualcosa è cambiato in locale (comando dall'interfaccia, ingresso, sequenza,

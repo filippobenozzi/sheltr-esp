@@ -35,6 +35,9 @@ class EspRadio : public Radio {
   void send(uint16_t shortAddress, uint8_t endpoint, uint16_t cluster,
             const zcl::Bytes &data) override;
   Ieee localAddress() override;
+  bool ownerOf(uint16_t shortAddress, Ieee &ieee) override;
+  void locate(const Ieee &ieee) override;
+  void introduce(uint16_t shortAddress) override;
 
   // Uso interno delle callback dello stack.
   struct Event;

@@ -18,6 +18,7 @@ uint32_t g_millis = 1000;
 std::string HardwareSerial::in;
 int panel::reconfigured = 0;
 std::vector<uint8_t> mqtt::published;
+int mqtt::thermostatChanges = 0, mqtt::thermostatSightings = 0;
 std::vector<String> sequences::stopped;
 void devices::setBoardOnline(uint8_t, bool, const String &) {}
 
@@ -269,6 +270,20 @@ int main() {
   cfg::config().display.showPages = true;
   cfg::config().display.pages = {cfg::entityId(cfg::findBoardByZigbee(VALVE)->id, 1)};
   check(zigbee::reset(error) && cfg::config().boards.empty() && !cfg::config().display.showPages, "rete da zero");
+
+  // Cosa sa fare un termostato: il portale lo viene a sapere, e risaputo solo se cambia.
+  const auto valve = [](const char *more) {
+    reply("dev", std::string("{\"ieee\":\"") + VALVE + "\",\"kind\":\"thermostat\",\"stage\":\"ready\",\"channels\":1,\"online\":true,\"address\":202" + more + "}");
+    run(200);
+  };
+  valve(",\"heating_only\":true");
+  mqtt::thermostatChanges = mqtt::thermostatSightings = 0;
+  check(zigbee::isHeatingOnly(VALVE) && zigbee::hasOnOff(VALVE), "scalda soltanto; acceso/spento anche se il coordinatore vecchio non lo dice");
+  valve(",\"heating_only\":true,\"on_off\":true");
+  check(mqtt::thermostatChanges == 0 && mqtt::thermostatSightings == 1, "niente di nuovo: il portale lo sa gia'");
+  valve(",\"heating_only\":false,\"on_off\":false");
+  check(mqtt::thermostatChanges == 1 && !zigbee::isHeatingOnly(VALVE) && !zigbee::hasOnOff(VALVE), "cambiato: si ridice");
+  check(!zigbee::hasOnOff(LAMP) && !zigbee::hasOnOff(""), "una luce non e' un termostato");
 
   zigbee::restart();
   check(g_sent.back().sub == "restart", "riavvio anche del coordinatore");

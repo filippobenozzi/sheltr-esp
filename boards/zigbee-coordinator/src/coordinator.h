@@ -31,6 +31,12 @@ class Radio {
   virtual void send(uint16_t shortAddress, uint8_t endpoint, uint16_t cluster,
                     const zcl::Bytes &data) = 0;
   virtual Ieee localAddress() = 0;
+  // Di chi e' un indirizzo di rete, per quello che ne sa lo stack.
+  virtual bool ownerOf(uint16_t, Ieee &) { return false; }
+  // Chiede alla rete che indirizzo ha adesso un dispositivo: la risposta arriva a onLocated().
+  virtual void locate(const Ieee &) {}
+  // E' nella rete ma non lo si conosce: gli si chiede com'e' fatto, poi arriva a onAnnounce().
+  virtual void introduce(uint16_t) {}
 };
 
 class Host {
@@ -64,6 +70,8 @@ class Coordinator {
   void onDescriptor(uint16_t shortAddress, bool ok, const Endpoint &endpoint);
   void onBound(uint16_t shortAddress, bool ok);
   void onLeave(const Ieee &ieee, bool rejoin);
+  void onLocated(const Ieee &ieee, uint16_t shortAddress);
+  void onRefused(const Ieee &ieee) { host_.trace(ieeeText(ieee) + " non ha completato l'ingresso nella rete (chiave)"); }
   void onMessage(uint16_t shortAddress, uint8_t endpoint, uint16_t cluster, const uint8_t *data,
                  size_t length, uint8_t lqi);
 
@@ -223,6 +231,8 @@ class Coordinator {
   void dismiss(Dismissed &item);
   Device *device(const Ieee &ieee);
   Device *deviceByShort(uint16_t shortAddress);
+  Device *recognize(uint16_t shortAddress);
+  void relocate(Device &target, uint16_t shortAddress);
   Device *deviceByAddress(uint8_t address);
   Interview *interview(const Ieee &ieee);
   Presence &presence(const Ieee &ieee);
@@ -288,6 +298,7 @@ class Coordinator {
   uint32_t pairingUntil_ = 0;
   uint32_t pairingRenewAt_ = 0;
   uint32_t pairingNotifyAt_ = 0;
+  uint32_t strangerAt_ = 0;  // ultimo sconosciuto a cui si e' chiesto chi e'
 };
 
 }  // namespace zb

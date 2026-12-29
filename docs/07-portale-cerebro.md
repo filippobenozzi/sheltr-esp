@@ -92,7 +92,9 @@ La conferma porta il numero del messaggio (`ack` con `<sotto-topic>|<numero>`):
   qualunque messaggio;
 - attraverso il DR154 anche il portale aspetta la conferma di comandi, impostazioni e abbinamento, uno alla volta, e
   li ripete fino a tre volte. Un comando non consegnato entro mezzo minuto viene lasciato perdere, non eseguito tardi;
-- una ripetizione ha lo stesso numero: chi l'ha già ricevuta conferma di nuovo e la scarta.
+- una ripetizione ha lo stesso numero: chi l'ha già ricevuta conferma di nuovo e la scarta;
+- attraverso il DR154, a radio sveglia, il gateway ripete dopo 3 secondi senza conferma, appena il portale non sta
+  parlando. L'esito di un comando passa davanti ai messaggi lunghi in coda.
 
 Per usarle il gateway lo dichiara nel `hello` (`"acks": true`); con i firmware precedenti tutto resta come prima.
 
@@ -115,12 +117,12 @@ una finta trama potrebbe comparire. Il gateway lo chiede anche al portale (`"sha
 | `cmd` | portale → dispositivo | frame protocollo 1.6 (binari o esadecimali), anche più di uno: di solito il comando e il polling che ne legge l'esito |
 | `settings` | portale → dispositivo | JSON con `revision`, `boards` (coi canali), `sequences`, `inputs`, `roomColors`, `power` e `pollIntervalSec`; parte solo se il gateway è rimasto indietro |
 | `pub` | dispositivo → portale | frame di risposta di schede, relè a bordo e dispositivi Zigbee, anche più di uno |
-| `event` | dispositivo → portale | scatto di un ingresso, corrente mancata o tornata, avanzamento di un aggiornamento (`"type": "update"`), comando non eseguito (`"type": "reply"`) |
-| `action` | portale → dispositivo | azioni immediate: `sequence.run`, `sequence.stop`, `board.remove` (`id`), `bus.scan` (`from`, `to`: chi risponde torna come `pub`), `firmware.update` |
+| `event` | dispositivo → portale | scatto di un ingresso, corrente mancata o tornata, avanzamento di un aggiornamento (`"type": "update"`), comando non eseguito (`"type": "reply"`), risposte della sezione ESP (`"type": "esp"`) |
+| `action` | portale → dispositivo | azioni immediate: `sequence.run`, `sequence.stop`, `board.remove` (`id`), `bus.scan` (`from`, `to`: chi risponde torna come `pub`), `firmware.update`, `esp.get` / `esp.set` / `esp.do` (sotto) |
 | `bridge/status` | dispositivo → portale | `online` dopo ogni abbinamento confermato (l'uscita la rileva il portale dalla connessione) |
 
 `features` dice al portale cosa può fare da lì: `boards` (scrivere e cercare le schede), `power` (batteria e avviso),
-`update` (aggiornare il firmware), `outcome` (più trame in un messaggio, ed esito dei comandi). Con un
+`update` (aggiornare il firmware), `outcome` (più trame in un messaggio, ed esito dei comandi), `esp` (la sezione ESP). Con un
 firmware precedente alla 0.7.0 il portale continua a mandare solo le impostazioni dei canali, in `channels`.
 
 ### Com'è andato un comando
@@ -140,6 +142,30 @@ le verifiche. Lo stesso messaggio, con `command` 64 (polling), parte quando un m
 
 Gli stati si mandano quando cambiano, e tutti ogni 5 minuti o dopo un nuovo collegamento. Attraverso un DR154 ogni messaggio
 aspetta la conferma dell'altro capo, quindi quelli in coda partono insieme finché stanno in una riga.
+
+### La sezione ESP del portale
+
+Dalla 0.9.7 le impostazioni di *Configurazione* e i dispositivi Zigbee si gestiscono anche dalla pagina del gateway nel
+portale, scheda **ESP**, con qualche statistica. Funziona anche attraverso un DR154: le risposte sono divise in parti, e
+quella che il portale conosce già (`have`) non si rimanda.
+
+| Azione | Contenuto |
+|---|---|
+| `esp.get` | `{"r":"id","want":["info","config","zigbee"],"have":{"config":"impronta","zigbee":"impronta"}}` |
+| `esp.set` | `{"r":"id","config":{…}}`: solo i campi cambiati, con i nomi di `/api/config` |
+| `esp.do` | `{"r":"id","do":"…"}`: `zigbee.pair` (`sec`, 0 smette), `zigbee.device`, `zigbee.retry`, `zigbee.remove`, `zigbee.antenna`, `zigbee.reset`, `wifi.scan`, `email.test`, `clock.set`, `restart` |
+
+```json
+{ "type": "esp", "r": "id", "ok": true, "info": { "uptime": 93784, "cpu": 6 }, "hash": { "config": "0a1b2c3d" },
+  "same": ["zigbee"], "done": true }
+```
+
+- `done` è vero nell'ultima parte; `restart: true` avvisa che il gateway si riavvia appena la risposta è arrivata;
+- le **password** non escono mai dal gateway: `config.set` dice solo quali ci sono;
+- con una **rete** nuova il gateway si riavvia e la mette alla prova: se in 5 minuti non raggiunge il portale torna a
+  quella di prima, e lo dice con `info.networkUndone`;
+- dopo un'azione sui dispositivi Zigbee le novità arrivano da sole per 5 minuti, senza `r`;
+- l'indirizzo del portale, il tipo di collegamento e il ripristino di fabbrica restano solo nella pagina del gateway.
 
 Il payload di configurazione:
 
@@ -189,7 +215,7 @@ esegue apposta, per non farli partire due volte.
 Il gateway interroga da solo le schede sul bus ogni *N* secondi (default **60**) per accorgersi dei
 comandi dati fuori dal portale: pulsanti a muro, altri sistemi, scenari locali. Si imposta
 indifferentemente in *Sistema → Bus seriale* sul dispositivo oppure sul portale (pagina del gateway →
-*Impostazioni*): il valore è uno
+*ESP → Moduli sul bus*): il valore è uno
 solo e si sincronizza nei due sensi (0 = disattivato).
 
 ## Heartbeat e aggiornamento del portale

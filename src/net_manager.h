@@ -27,6 +27,9 @@ String wifiSsid();
 int wifiRssi();
 
 // Avvia/ferma l'hotspot di configurazione.
+// Server dell'ora o fuso cambiati: valgono subito.
+void reconfigureClock();
+
 void startAccessPoint();
 void stopAccessPoint();
 

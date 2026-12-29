@@ -31,10 +31,15 @@ void publishPolled(const protocol::Frame &frame, uint32_t before);
 // finche' il portale non lo conferma. Decide notifier quando usarlo.
 void publishEvent(const String &payload);
 
+// Risposta a una richiesta del portale: fra qualche minuto non varrebbe piu', non si tiene da parte.
+void publishReply(const String &payload);
+
 // Ripubblica subito la configurazione sul portale. Da chiamare dopo una modifica
 // locale che il cloud rispecchia (preferiti, ingressi): senza questo il portale
 // resterebbe con la configurazione precedente fino alla prossima riconnessione.
 void publishConfig();
+// Un termostato Zigbee si e' presentato: se al portale mancava cosa sa fare (o e' cambiato) glielo si dice.
+void thermostatKnown(bool changed);
 
 bool localConnected();
 bool cloudConnected();

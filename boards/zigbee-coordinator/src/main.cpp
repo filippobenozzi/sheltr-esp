@@ -178,6 +178,7 @@ void sendDevice(const zb::Device &device) {
   if (state.hasTemperature) doc["temperature"] = state.temperature / 100.0f;
   if (device.kind == zb::Kind::Thermostat) {
     doc["heating_only"] = device.heatingOnly();
+    doc["on_off"] = device.tuyaMap == nullptr || device.tuyaMap->power != 0;
     // Da spento il frame di polling dice 0: cosi' il gateway sa a quanto riaccenderlo.
     if (device.setpoint() > 0) doc["setpoint"] = device.setpoint() / 100.0f;
   }

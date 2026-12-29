@@ -13,6 +13,7 @@
 #include "onboard.h"
 #include "panel.h"
 #include "power.h"
+#include "remote_admin.h"
 #include "rtc.h"
 #include "schedules.h"
 #include "sequences.h"
@@ -66,6 +67,7 @@ void setup() {
   webserver::begin();
   updater::begin();
   mqtt::begin();
+  remote::begin();
   notifier::begin();
 
   Serial.printf("Interfaccia locale: http://%s.local\n", cfg::config().network.hostname.c_str());
@@ -77,6 +79,7 @@ void loop() {
   net::loop();
   webserver::loop();
   mqtt::loop();
+  remote::loop();
   devices::loop();
   inputs::loop();
   Bus.listen();

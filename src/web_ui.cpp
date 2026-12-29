@@ -10,6 +10,7 @@
 #include "bus.h"
 #include "devices.h"
 #include "display.h"
+#include "gateway_apply.h"
 #include "generated/web_assets.h"
 #include "inputs.h"
 #include "json_utils.h"
@@ -20,6 +21,7 @@
 #include "onboard.h"
 #include "panel.h"
 #include "power.h"
+#include "remote_admin.h"
 #include "rtc.h"
 #include "schedules.h"
 #include "sequences.h"
@@ -218,74 +220,6 @@ String bodyString(JsonDocument &doc, const char *key, const String &fallback = S
   }
   if (g_server.hasArg(key)) return g_server.arg(key);
   return fallback;
-}
-
-// Somma di controllo di cio' che ci si scrive: per capire se una parte della configurazione e'
-// cambiata senza tenerne in memoria due copie.
-class HashPrint : public Print {
- public:
-  size_t write(uint8_t value) override {
-    hash_ = (hash_ ^ value) * 16777619UL;  // FNV-1a
-    return 1;
-  }
-  uint32_t value() const { return hash_; }
-
- private:
-  uint32_t hash_ = 2166136261UL;
-};
-
-// Le parti della configurazione che, cambiando, chiedono di rifare qualcosa.
-struct Fingerprint {
-  uint32_t network = 0;
-  uint32_t bus = 0;
-  uint32_t rtc = 0;
-  uint32_t mqtt = 0;
-  uint32_t cloud = 0;
-  uint32_t boards = 0;
-  uint32_t portal = 0;
-};
-
-Fingerprint fingerprint() {
-  JsonDocument doc(&SpiRamAllocator::instance());
-  JsonObject root = doc.to<JsonObject>();
-  cfg::toJson(root, true);
-  root["network"].remove("wifiSsid");  // il WiFi si applica da se'
-  root["network"].remove("wifiPassword");
-  root["cloud"].remove("settingsRevision");
-  const auto hash = [&root](std::initializer_list<const char *> sections) {
-    HashPrint out;
-    for (const char *section : sections) serializeJson(root[section], out);
-    return out.value();
-  };
-  Fingerprint print;
-  print.network = hash({"network", "ntp"});
-  print.bus = hash({"bus"});
-  print.rtc = hash({"rtc"});
-  print.mqtt = hash({"mqtt"});
-  print.cloud = hash({"cloud"});
-  print.boards = hash({"device", "boards", "sequences"});
-  // Quello che il portale rispecchia: attraverso un DR154 rimandarlo costa traffico della SIM.
-  print.portal = hash({"device", "boards", "sequences", "inputs", "roomColors", "display", "power"});
-  return print;
-}
-
-// Applica la configurazione nuova toccando solo cio' che e' cambiato: salvare il nome di un
-// ingresso non deve far cadere il collegamento col portale.
-// Ritorna true se serve un riavvio (impostazioni di rete).
-bool applyRuntimeConfig(const Fingerprint &before) {
-  const Fingerprint after = fingerprint();
-  if (after.bus != before.bus) {
-    const cfg::BusCfg &bus = cfg::config().bus;
-    Bus.reconfigure(bus.rx, bus.tx, bus.de, bus.baud, bus.timeoutMs);
-  }
-  if (after.rtc != before.rtc) rtc::reconfigure();
-  inputs::reconfigure();
-  panel::reconfigure();
-  if (after.mqtt != before.mqtt) mqtt::reloadLocal();
-  else if (after.boards != before.boards) mqtt::refreshDiscovery();
-  if (after.cloud != before.cloud) mqtt::reloadCloud();
-  else if (after.portal != before.portal) mqtt::publishConfig();
-  return after.network != before.network;
 }
 
 // ---------------------------------------------------------------- pagine web
@@ -522,50 +456,30 @@ void handleGetConfig() {
   out.finish();
 }
 
-constexpr size_t SYSTEM_PASSWORD_MIN = 4;
 
 void handlePutConfig() {
   if (!requireSystem()) return;
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
 
-  const Fingerprint before = fingerprint();
-  const devices::FixedSnapshot fixedBefore;
-  const String passwordBefore = cfg::config().auth.systemPassword;
-
-  String error;
-  String password = body["auth"]["systemPassword"] | "";
-  password.trim();
-  if (password.length() > 0 && password.length() < SYSTEM_PASSWORD_MIN) {
-    sendError(400, F("La password di Configurazione e Sistema deve avere almeno 4 caratteri"));
+  const gateway::Applied applied = gateway::apply(body.as<JsonObjectConst>());
+  if (!applied.ok()) {
+    sendError(applied.status, applied.error);
     return;
   }
-  if (!zigbee::checkBoards(body.as<JsonObjectConst>(), error) ||
-      !cfg::applyJson(body.as<JsonObjectConst>(), error)) {
-    sendError(400, error);
-    return;
-  }
-  zigbee::configChanged();
-  onboard::configChanged();
-  fixedBefore.sendChanged();
-  if (!cfg::save()) {
-    sendError(500, F("Salvataggio configurazione fallito"));
-    return;
-  }
-  if (cfg::config().auth.systemPassword != passwordBefore) {
+  remote::settle();
+  if (applied.passwordChanged) {
     // Password cambiata: chi era entrato con quella di prima, altrove, deve rifarlo.
     const String token = systemToken();
     for (Session &session : g_systemSessions) {
       if (session.token != token) session = Session();
     }
   }
-  // Le impostazioni di rete si applicano solo al riavvio: lo segnaliamo all'interfaccia.
-  const bool restartRequired = applyRuntimeConfig(before);
 
   JsonDocument doc(&SpiRamAllocator::instance());
   doc["ok"] = true;
   doc["revision"] = cfg::config().revision;
-  doc["restartRequired"] = restartRequired;
+  doc["restartRequired"] = applied.restart;  // le impostazioni di rete si applicano solo al riavvio
   sendJson(200, doc);
 }
 
@@ -929,15 +843,9 @@ void handleEmailTest() {
   JsonDocument body(&SpiRamAllocator::instance());
   if (!readBody(body)) return;
   const String to = bodyString(body, "to", cfg::config().email.recipients);
-  if (to.indexOf('@') <= 0) {
-    sendError(400, F("Indica almeno un indirizzo a cui mandare la prova"));
-    return;
-  }
   String error;
-  const String body_text = String(F("Notifica di prova da ")) + cfg::config().device.name +
-                           F("\r\n\r\nSe leggi questo messaggio, il server di posta e' configurato bene.");
-  if (!mailer::sendNow(F(SHELTR_PRODUCT_NAME " - prova invio"), body_text, to, error)) {
-    sendError(502, String(F("Invio non riuscito: ")) + error);
+  if (!gateway::testEmail(to, error)) {
+    sendError(502, error);
     return;
   }
   JsonDocument doc(&SpiRamAllocator::instance());
@@ -1079,6 +987,7 @@ void handleWifiConnect() {
   cfg::config().network.wifiSsid = ssid;
   cfg::config().network.wifiPassword = password;
   cfg::save();
+  remote::settle();
 
   JsonDocument doc(&SpiRamAllocator::instance());
   doc["ok"] = connected;

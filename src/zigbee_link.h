@@ -48,6 +48,8 @@ bool isListed(const String &ieee);
 bool isProbe(const String &ieee);
 // Termostato senza il freddo: la stagione non si sceglie.
 bool isHeatingOnly(const String &ieee);
+// Termostato che si accende e si spegne.
+bool hasOnOff(const String &ieee);
 
 bool pair(uint16_t seconds, String &error);
 // Campi ammessi: name, address, scenario.
@@ -68,5 +70,7 @@ bool checkBoards(JsonObjectConst config, String &error);
 void configChanged();
 
 void statusJson(JsonObject out);
+// Lo stesso per il portale, in poco: senza le misure, che ha gia' dalle schede.
+void summaryJson(JsonObject out);
 
 }  // namespace zigbee

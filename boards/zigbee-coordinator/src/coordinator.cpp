@@ -25,6 +25,7 @@ constexpr uint32_t FRESH_MS = 3000;     // appena confermato: il polling rispond
 constexpr uint32_t SILENCE_MS = 5UL * 60UL * 1000UL;          // poi si chiede "ci sei?"
 constexpr uint32_t PROBE_INTERVAL_MS = 15000;
 constexpr uint32_t OFFLINE_PROBE_MS = 60000;
+constexpr uint32_t STRANGER_MS = 10000;
 constexpr uint32_t SLEEPY_SILENCE_MS = 25UL * 3600UL * 1000UL;  // i sensori parlano una volta al giorno
 constexpr uint32_t QUERY_INTERVAL_MS = 30UL * 60UL * 1000UL;  // Tuya: quanto silenzio e' normale
 // A batteria: i cambiamenti li raccontano da soli, e ogni risposta completa costa carica.
@@ -286,6 +287,7 @@ void Coordinator::onAnnounce(const Ieee &ieee, uint16_t shortAddress, uint8_t ca
     radio_.leave(shortAddress, ieee);
     return;
   }
+  host_.trace(ieeeText(ieee) + " entrato nella rete: lo si riconosce");
   Device fresh;
   fresh.ieee = ieee;
   fresh.shortAddress = shortAddress;
@@ -532,11 +534,49 @@ void Coordinator::onLeave(const Ieee &ieee, bool rejoin) {
   }
   Device *target = device(ieee);
   if (target == nullptr || rejoin) return;
+  host_.trace(ieeeText(ieee) + " ha lasciato la rete");
   // Se n'e' andato da solo (reset sul dispositivo): lo si tiene in elenco, spento, cosi'
   // rifacendo il pairing ritrova nome, indirizzo e stanza.
   target->shortAddress = 0xFFFF;
   setOnline(*target, false);
   host_.save();
+}
+
+// Un dispositivo che rientra in rete puo' cambiare indirizzo, e lo annuncia una volta sola: se
+// quell'annuncio si perde lo si chiamerebbe per sempre a quello vecchio, scartando cio' che dice.
+void Coordinator::relocate(Device &target, uint16_t shortAddress) {
+  for (Device &item : devices_) {
+    if (item.shortAddress == shortAddress) item.shortAddress = 0xFFFF;
+  }
+  target.shortAddress = shortAddress;
+  presence(target.ieee).nextProbe = now_;
+  host_.trace(ieeeText(target.ieee) + " ha cambiato indirizzo di rete: ritrovato");
+  host_.save();
+}
+
+void Coordinator::onLocated(const Ieee &ieee, uint16_t shortAddress) {
+  Device *target = device(ieee);
+  if (target == nullptr || shortAddress >= 0xFFF8) return;
+  if (target->shortAddress != shortAddress) relocate(*target, shortAddress);
+  else if (!target->online) host_.trace(ieeeText(ieee) + " e' nella rete ma non risponde alle letture");
+}
+
+Device *Coordinator::recognize(uint16_t shortAddress) {
+  Ieee ieee;
+  if (shortAddress >= 0xFFF8 || !radio_.ownerOf(shortAddress, ieee)) return nullptr;
+  if (Device *known = device(ieee)) {
+    relocate(*known, shortAddress);
+    return known;
+  }
+  if (Dismissed *gone = dismissedBy(ieee)) {
+    gone->shortAddress = shortAddress;
+    dismiss(*gone);
+  } else if (pairing_ && (strangerAt_ == 0 || now_ - strangerAt_ >= STRANGER_MS)) {
+    strangerAt_ = now_ | 1;
+    host_.trace(ieeeText(ieee) + " e' gia' nella rete ma non in elenco: gli si chiede chi e'");
+    radio_.introduce(shortAddress);
+  }
+  return nullptr;
 }
 
 // -------------------------------------------------------- messaggi in arrivo
@@ -547,9 +587,12 @@ void Coordinator::onMessage(uint16_t shortAddress, uint8_t endpoint, uint16_t cl
   if (target == nullptr) {
     // Uno tolto che parla ancora: adesso e' sveglio e l'ordine di uscire lo sente.
     for (Dismissed &item : dismissed_) {
-      if (item.shortAddress == shortAddress && shortAddress != 0xFFFF) dismiss(item);
+      if (item.shortAddress != shortAddress || shortAddress == 0xFFFF) continue;
+      dismiss(item);
+      return;
     }
-    return;
+    target = recognize(shortAddress);
+    if (target == nullptr) return;
   }
   Header header;
   if (!parseHeader(data, length, header)) return;
@@ -1498,6 +1541,7 @@ void Coordinator::tick(uint32_t now) {
     updated.missed = missed;
     if (missed > 3) {
       updated.nextProbe = now + OFFLINE_PROBE_MS;
+      radio_.locate(item.ieee);  // magari e' rientrato con un altro indirizzo
       setOnline(item, false);
     }
   }

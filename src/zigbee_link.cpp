@@ -54,6 +54,7 @@ struct Device {
   bool batteryPowered = false;
   bool summer = false;
   bool heatingOnly = false;
+  bool onOff = true;  // un coordinatore vecchio non lo dice, ma i suoi termostati si spengono tutti
   int battery = -1;
   int position = -1;
   bool hasTemperature = false;
@@ -391,6 +392,9 @@ void handleDevice(JsonDocument &doc) {
   const bool heatingOnly = doc["heating_only"] | false;
   const bool modesChanged = device->heatingOnly != heatingOnly;
   device->heatingOnly = heatingOnly;
+  const bool onOff = doc["on_off"] | true;
+  const bool optionsChanged = device->listed && (modesChanged || device->onOff != onOff);
+  device->onOff = onOff;
   device->battery = doc["battery"] | -1;
   device->position = doc["position"] | -1;
   device->hasTemperature = doc["temperature"].is<float>();
@@ -422,6 +426,7 @@ void handleDevice(JsonDocument &doc) {
     devices::setThermostatSeason(device->address, device->summer);
     devices::setIdleSetpoint(device->address, doc["setpoint"] | 0.0f);
     if (modesChanged) mqtt::refreshDiscovery();  // Home Assistant: con o senza "cool"
+    mqtt::thermostatKnown(optionsChanged);
   }
 }
 
@@ -653,6 +658,11 @@ bool isHeatingOnly(const String &ieee) {
   return device != nullptr && device->heatingOnly;
 }
 
+bool hasOnOff(const String &ieee) {
+  const Device *device = ieee.length() ? find(ieee) : nullptr;
+  return device != nullptr && device->kind == "thermostat" && device->onOff;
+}
+
 bool pair(uint16_t seconds, String &error) {
   if (!requireReady(error)) return false;
   JsonDocument doc;
@@ -882,6 +892,41 @@ void statusJson(JsonObject out) {
   }
 }
 
+void summaryJson(JsonObject out) {
+  out["state"] = g_info.state;
+  if (g_info.firmware.length()) out["firmware"] = g_info.firmware;
+  if (g_info.channel) out["channel"] = g_info.channel;
+  if (g_info.antenna.length()) out["antenna"] = g_info.antenna;
+  if (pairingLeft()) out["pairing"] = true;
+  if (g_lastJoined.length()) out["joined"] = g_lastJoined;
+  if (g_lastError.length()) out["error"] = g_lastError;
+  JsonArray list = out["devices"].to<JsonArray>();
+  for (const Device &device : g_devices) {
+    JsonObject item = list.add<JsonObject>();
+    item["ieee"] = device.ieee;
+    item["name"] = device.name;
+    item["kind"] = device.kind;
+    if (device.plug) item["plug"] = true;
+    item["model"] = device.manufacturer.length() ? device.manufacturer + " " + device.model : device.model;
+    if (device.stage != "ready") item["stage"] = device.stage;
+    if (device.stage == "failed" && device.datapoints.length()) item["datapoints"] = device.datapoints;
+    if (device.address) item["address"] = device.address;
+    if (device.channels > 1) item["channels"] = device.channels;
+    if (device.kind == "input" || device.inputs) item["scenario"] = device.scenario;
+    if (device.online) item["online"] = true;
+    // A decine: un segnale che balla di un punto non deve sembrare una novita'.
+    if (device.lqi) item["signal"] = (device.lqi * 10 + 127) / 255 * 10;
+    if (device.battery >= 0) item["battery"] = device.battery;
+  }
+  for (const cfg::Board &board : cfg::config().boards) {
+    if (!board.zigbee.length() || find(board.zigbee) != nullptr) continue;
+    JsonObject item = out["orphans"].add<JsonObject>();
+    item["ieee"] = board.zigbee;
+    item["name"] = board.name;
+    item["address"] = board.address;
+  }
+}
+
 }  // namespace zigbee
 
 #else
@@ -909,6 +954,7 @@ SheltrBus::Result transact(const uint8_t *, bool) { return SheltrBus::Result(); 
 bool isListed(const String &) { return false; }
 bool isProbe(const String &) { return false; }
 bool isHeatingOnly(const String &) { return false; }
+bool hasOnOff(const String &) { return false; }
 bool pair(uint16_t, String &error) { return unavailable(error); }
 bool configure(const String &, JsonObjectConst, String &error) { return unavailable(error); }
 bool retry(const String &, String &error) { return unavailable(error); }
@@ -919,6 +965,7 @@ void restart() {}
 bool checkBoards(JsonObjectConst, String &) { return true; }
 void configChanged() {}
 void statusJson(JsonObject out) { out["available"] = false; }
+void summaryJson(JsonObject) {}
 
 }  // namespace zigbee
 

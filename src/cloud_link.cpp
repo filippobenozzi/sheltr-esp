@@ -4,6 +4,7 @@
 #include <WiFi.h>
 
 #include <deque>
+#include <iterator>
 
 #include "board_pins.h"
 #include "bus.h"
@@ -25,9 +26,10 @@ constexpr uint32_t ACK_TCP_MS = 10000;
 constexpr uint32_t ACK_MODULE_MS = 12000;
 // Il portale si e' appena fatto sentire: la radio del modulo e' sveglia, la conferma arriva in
 // un paio di secondi. Se non arriva si e' persa, e si ripete prima.
-constexpr uint32_t ACK_MODULE_AWAKE_MS = 5000;
+constexpr uint32_t ACK_MODULE_AWAKE_MS = 3000;
 constexpr uint32_t AWAKE_MS = 15000;
 constexpr uint8_t MAX_TRIES = 4;
+constexpr uint32_t LINE_FREE_MS = 300;
 constexpr uint32_t RETRY_LATER_MS = 60000;
 constexpr uint8_t MAX_COLLISIONS = 8;
 // Pausa fra una trama e l'altra verso il modulo: gli lascia svuotare il buffer e lascia
@@ -37,6 +39,8 @@ constexpr size_t MAX_OUT_ITEMS = 96;
 constexpr size_t MAX_OUT_BYTES = 48 * 1024;
 constexpr size_t MAX_IN_ITEMS = 32;
 constexpr uint32_t DUPLICATE_WINDOW_MS = 90000;
+// Attraverso il modulo, dopo un comando si aspetta il suo esito prima di partire con un messaggio lungo.
+constexpr uint32_t OUTCOME_FIRST_MS = 1500;
 
 struct Outgoing {
   String sub;
@@ -103,9 +107,11 @@ uint32_t g_connectedAt = 0;
 uint32_t g_nextAttempt = 0;
 uint32_t g_backoffMs = MIN_BACKOFF_MS;
 Outgoing g_flying;  // messaggio che aspetta la conferma
-bool g_waitingAck = false;
+volatile bool g_waitingAck = false;
+volatile bool g_sending = false;  // un messaggio preso dalla coda sta partendo
 uint32_t g_ackDeadline = 0;
 uint32_t g_lastByteAt = 0;
+uint32_t g_lastOrderAt = 0;  // 0 = nessun comando in attesa di esito
 bool g_writeFailed = false;
 Seen g_seen[8];
 size_t g_seenNext = 0;
@@ -180,6 +186,7 @@ void onDecoded(const char *name, const uint8_t *payload, size_t length, uint16_t
     queueAck(name, id);
     if (alreadySeen(id, payload, length)) return;
   }
+  if (g_current.module && sub == "cmd") g_lastOrderAt = millis() | 1;
   Incoming item;
   item.sub = sub;
   item.payload.assign(reinterpret_cast<const char *>(payload), length);
@@ -352,13 +359,16 @@ void receive() {
 
 // Prossimo messaggio che si puo' mandare adesso.
 bool take(Outgoing &item) {
+  if (g_lastOrderAt != 0 && millis() - g_lastOrderAt >= OUTCOME_FIRST_MS) g_lastOrderAt = 0;
   Lock lock;
   for (auto it = g_out.begin(); it != g_out.end(); ++it) {
     if (!isControl(it->sub) && (g_waitingAck || g_access != Access::Paired || !due(it->notBefore))) continue;
+    if (g_lastOrderAt != 0 && it->sub == "event" && !it->kept) continue;
     item = std::move(*it);
     it = g_out.erase(it);
     // Gli stati in coda partono insieme, finche' stanno in una trama: ogni messaggio in piu'
     // costa un'andata e ritorno col portale.
+    if (item.sub == "pub") g_lastOrderAt = 0;
     while (item.sub == "pub" && it != g_out.end()) {
       if (it->sub != "pub") {
         ++it;
@@ -392,17 +402,7 @@ void giveBack(Outgoing &item) {
   g_out.push_front(std::move(item));
 }
 
-void transmit() {
-  const uint32_t silence = millis() - g_lastByteAt;
-  // Il portale sta mandando un messaggio lungo: sulla linea del modulo parla uno alla volta.
-  if (g_current.module && g_decoder->assembling() && silence < 1500) return;
-  if (g_waitingAck && due(g_ackDeadline) && silence > 3000) {
-    g_waitingAck = false;
-    g_repeated++;
-    Outgoing item = std::move(g_flying);
-    g_flying = Outgoing();
-    giveBack(item);
-  }
+void sendNext() {
   Outgoing item;
   if (!take(item)) return;
   if (item.id == 0) {
@@ -429,6 +429,24 @@ void transmit() {
   g_waitingAck = true;
   const bool awake = g_lastRxAt != 0 && millis() - g_lastRxAt < AWAKE_MS;
   g_ackDeadline = millis() + (!g_current.module ? ACK_TCP_MS : awake ? ACK_MODULE_AWAKE_MS : ACK_MODULE_MS);
+}
+
+void transmit() {
+  const uint32_t silence = millis() - g_lastByteAt;
+  // Il portale sta mandando un messaggio lungo: sulla linea del modulo parla uno alla volta.
+  if (g_current.module && g_decoder->assembling() && silence < 1500) return;
+  // Basta che in questo momento non stia parlando: finche' non ripetiamo il portale non vede gli
+  // esiti e rimanda i comandi, e un silenzio lungo non arriverebbe mai.
+  if (g_waitingAck && due(g_ackDeadline) && silence > LINE_FREE_MS) {
+    g_waitingAck = false;
+    g_repeated++;
+    Outgoing item = std::move(g_flying);
+    g_flying = Outgoing();
+    giveBack(item);
+  }
+  g_sending = true;
+  sendNext();
+  g_sending = false;
 }
 
 void step() {
@@ -557,7 +575,11 @@ bool send(const String &sub, String payload, bool keep) {
     g_out.erase(victim);
     g_lost++;
   }
-  g_out.push_back(std::move(item));
+  // L'esito di un comando non aspetta dietro alla configurazione chiesta dal portale, che
+  // attraverso il modulo ci mette diversi secondi.
+  auto at = g_out.end();
+  while (sub == "pub" && at != g_out.begin() && std::prev(at)->sub == "event" && !std::prev(at)->kept) --at;
+  g_out.insert(at, std::move(item));
   return true;
 }
 
@@ -570,6 +592,11 @@ uint32_t session() { return g_session; }
 bool alive() {
   if (!open() || g_lastRxAt == 0) return false;
   return millis() - g_lastRxAt < pingIntervalMs() * 5 / 2;
+}
+
+bool idle() {
+  Lock lock;
+  return g_out.empty() && !g_waitingAck && !g_sending;
 }
 
 bool enabled() { return g_enabled; }

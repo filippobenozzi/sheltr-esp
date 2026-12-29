@@ -25,8 +25,12 @@ const char *ROOM_PALETTE[10] = {
 namespace {
 
 constexpr const char *CONFIG_PATH = "/config.json";
+constexpr const char *BACKUP_PATH = "/config-prima.json";
+constexpr const char *RESTORED_PATH = "/config-tornata";
 Config g_config;
 bool g_fsMounted = false;
+bool g_backup = false;  // c'e' una configurazione messa da parte
+bool g_restored = false;  // l'ultima messa da parte e' stata rimessa
 
 int toInt(JsonVariantConst value, int fallback) {
   if (value.is<int>() || value.is<float>()) return value.as<int>();
@@ -1417,6 +1421,50 @@ bool save() {
   return written > 0;
 }
 
+bool keepBackup() {
+  if (!g_fsMounted) return false;
+  File from = LittleFS.open(CONFIG_PATH, "r");
+  File to = LittleFS.open(BACKUP_PATH, "w");
+  bool ok = from && to;
+  uint8_t buffer[256];
+  while (ok) {
+    const size_t got = from.readBytes(reinterpret_cast<char *>(buffer), sizeof(buffer));
+    if (got == 0) break;
+    ok = to.write(buffer, got) == got;
+  }
+  if (from) from.close();
+  if (to) to.close();
+  g_backup = ok;
+  if (!ok) LittleFS.remove(BACKUP_PATH);
+  if (g_restored) LittleFS.remove(RESTORED_PATH);
+  g_restored = false;
+  return ok;
+}
+
+bool hasBackup() { return g_backup; }
+
+void dropBackup() {
+  if (!g_backup) return;
+  LittleFS.remove(BACKUP_PATH);
+  g_backup = false;
+}
+
+bool restoreBackup() {
+  if (!g_backup) return false;
+  g_backup = false;
+  if (!LittleFS.rename(BACKUP_PATH, CONFIG_PATH)) return false;
+  // Dopo il riavvio lo si deve ancora sapere, per dirlo a chi aveva fatto la modifica.
+  File mark = LittleFS.open(RESTORED_PATH, "w");
+  if (mark) {
+    mark.write('1');
+    mark.close();
+  }
+  g_restored = true;
+  return true;
+}
+
+bool backupRestored() { return g_restored; }
+
 bool begin() {
   // La partizione dati si chiama "littlefs" nella nostra tabella, ma LittleFS.begin()
   // cerca di default l'etichetta "spiffs": senza il nome esplicito il mount fallisce
@@ -1432,6 +1480,8 @@ bool begin() {
     return false;
   }
 
+  g_backup = LittleFS.exists(BACKUP_PATH);
+  g_restored = LittleFS.exists(RESTORED_PATH);
   applyDefaults(g_config, false);
 
   if (!LittleFS.exists(CONFIG_PATH)) {

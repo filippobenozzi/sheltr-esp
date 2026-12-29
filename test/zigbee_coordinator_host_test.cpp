@@ -116,7 +116,30 @@ class FakeRadio : public Radio {
     leaves++;
     if (Fake *item = at(s)) item->left = !item->asleep;  // chi dorme non sente
   }
-  int leaves = 0;
+  int leaves = 0, searches = 0, introductions = 0;
+  bool ownerOf(uint16_t s, Ieee &ieee) override {
+    Fake *item = at(s);
+    if (item == nullptr || !stackKnows) return false;
+    ieee = item->ieee;
+    return true;
+  }
+  bool stackKnows = true;
+  void locate(const Ieee &ieee) override {
+    searches++;
+    for (Fake *item : devices) {
+      if (item->ieee != ieee || item->left || !item->alive) continue;
+      const uint16_t s = item->shortAddress;
+      events.push_back([ieee, s](Coordinator &c) { c.onLocated(ieee, s); });
+    }
+  }
+  void introduce(uint16_t s) override {
+    introductions++;
+    Fake *item = at(s);
+    if (!answers(item)) return;
+    const Ieee ieee = item->ieee;
+    const uint8_t capability = item->capability;
+    events.push_back([ieee, s, capability](Coordinator &c) { c.onAnnounce(ieee, s, capability); });
+  }
   Ieee localAddress() override { return {1, 2, 3, 4, 5, 6, 7, 8}; }
 
   static void put(Bytes &out, uint64_t value, size_t size) {
@@ -433,6 +456,52 @@ static void testLight() {
   light.acknowledge = false;
   light.attributes[{CL_ONOFF, 0}] = {T_BOOL, 1};
   check("silenzio: errore entro 3 s", !bench.command(201, 0x51, {0x53}, 3000) && bench.host.errors.size() == 1);
+}
+
+// Una presa rientrata in rete con un altro indirizzo, senza che si sia sentito l'annuncio.
+static void testMovedDevices() {
+  const auto plug = [](uint8_t n) { return fake(n, {ep(1, 0x0051, {CL_BASIC, CL_ONOFF})}); };
+  const auto talk = [](Bench &bench, uint16_t from) {
+    const Bytes report = {0x18, 0x50, CMD_REPORT, 0x00, 0x00, T_BOOL, 0x01};
+    bench.coordinator.onMessage(from, 1, CL_ONOFF, report.data(), report.size(), 120);
+    bench.run(500);
+  };
+  {
+    Bench bench;
+    Fake device = plug(70);
+    bench.join(device);
+    const uint8_t address = bench.dev(device).address;
+    device.shortAddress = 0x4242;
+    talk(bench, 0x4242);
+    check("indirizzo cambiato: la si riconosce appena parla", bench.dev(device).shortAddress == 0x4242 && bench.dev(device).state.outputs == 1);
+    check("  e si comanda subito", bench.command(address, 0x51, {0x53}) && bench.lastPoll(address)[4] == 0);
+  }
+  {
+    Bench bench;
+    Fake device = plug(71);
+    bench.join(device);
+    bench.run(1000);
+    device.shortAddress = 0x4343;
+    bench.radio.stackKnows = false;
+    bench.run(20UL * 60UL * 1000UL);
+    check("indirizzo cambiato e non parla: la si cerca nella rete", bench.radio.searches > 0 && bench.dev(device).online && bench.dev(device).shortAddress == 0x4343);
+    const int searches = bench.radio.searches;
+    device.alive = false;
+    bench.run(30UL * 60UL * 1000UL);
+    check("  staccata: la si cerca una volta al minuto, non di piu'", !bench.dev(device).online && bench.radio.searches - searches >= 20 && bench.radio.searches - searches <= 31);
+  }
+  {
+    Bench bench;
+    Fake device = plug(72);
+    bench.radio.devices.push_back(&device);  // nella rete da prima, ma non in elenco
+    talk(bench, device.shortAddress);
+    check("sconosciuta fuori dall'abbinamento: si ignora", bench.radio.introductions == 0 && bench.coordinator.devices().empty());
+    bench.coordinator.pair(180, {});
+    talk(bench, device.shortAddress);
+    talk(bench, device.shortAddress);
+    bench.run(5000);
+    check("  durante l'abbinamento entra in elenco da sola", bench.radio.introductions == 1 && bench.dev(device).ready);
+  }
 }
 
 static void testPlugs() {
@@ -1583,6 +1652,7 @@ int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   testLight();
   testPlugs();
+  testMovedDevices();
   testTruth();
   testDimmer();
   testShutter();

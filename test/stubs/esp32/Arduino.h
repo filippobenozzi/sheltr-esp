@@ -95,7 +95,20 @@ using std::min;
 #define log_i(...) do { if (false) printf(__VA_ARGS__); } while (0)
 
 inline uint32_t esp_random() { return static_cast<uint32_t>(rand()) * 2654435761u; }
+class Print {
+ public:
+  virtual ~Print() = default;
+  virtual size_t write(uint8_t value) = 0;
+  virtual size_t write(const uint8_t *data, size_t size) {
+    for (size_t i = 0; i < size; i++) write(data[i]);
+    return size;
+  }
+};
+
 struct FakeEsp {
+  static inline int restarts = 0;
+  void restart() const { restarts++; }
+  uint32_t getFreeHeap() const { return 123456; }
   // Come lo da' il C6: 8 byte, A0:B1:C2 FF:FE D3:E4:F5.
   uint64_t getEfuseMac() const { return 0xF5E4D3FEFFC2B1A0ULL; }
 };

@@ -1,7 +1,9 @@
-// Un file solo, in memoria: basta a salvare e rileggere la configurazione.
+// I file stanno in memoria: basta a salvare, mettere da parte e rileggere la configurazione.
 #pragma once
 
 #include <Arduino.h>
+
+#include <map>
 
 class File {
  public:
@@ -28,9 +30,19 @@ class File {
 };
 
 struct FakeFs {
-  std::string data;
+  std::map<std::string, std::string> files;
   bool begin(bool, const char *, int, const char *) { return true; }
-  bool exists(const char *) const { return !data.empty(); }
-  File open(const char *, const char *mode) { return File(&data, mode[0] == 'w'); }
+  bool exists(const char *path) const { return files.count(path) != 0; }
+  File open(const char *path, const char *mode) {
+    if (mode[0] == 'w') return File(&files[path], true);
+    const auto found = files.find(path);
+    return found == files.end() ? File() : File(&found->second, false);
+  }
+  bool remove(const char *path) { return files.erase(path) != 0; }
+  bool rename(const char *from, const char *to) {
+    if (!exists(from)) return false;
+    files[to] = files[from];
+    return remove(from);
+  }
 };
 inline FakeFs LittleFS;

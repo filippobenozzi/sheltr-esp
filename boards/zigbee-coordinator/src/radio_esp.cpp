@@ -16,6 +16,7 @@ constexpr uint8_t LOCAL_ENDPOINT = 1;
 constexpr uint8_t MAX_CHILDREN = 32;
 constexpr size_t QUEUE_LENGTH = 64;
 constexpr size_t MAX_ASDU = 256;
+constexpr uint16_t TO_AWAKE_DEVICES = 0xFFFD;  // a tutti quelli sempre in ascolto
 
 EspRadio *g_radio = nullptr;
 
@@ -32,7 +33,7 @@ class StackLock {
 }  // namespace
 
 struct EspRadio::Event {
-  enum class Type : uint8_t { Announce, Endpoints, Descriptor, Bound, Leave, Message } type;
+  enum class Type : uint8_t { Announce, Endpoints, Descriptor, Bound, Leave, Located, Refused, Message } type;
   Ieee ieee{};
   uint16_t shortAddress = 0;
   uint8_t endpoint = 0;
@@ -109,6 +110,26 @@ void onBind(esp_zb_zdp_status_t status, void *context) {
 }
 
 void onLeaveSent(esp_zb_zdp_status_t, void *) {}
+
+void onAddress(esp_zb_zdp_status_t status, esp_zb_zdo_nwk_addr_rsp_t *response, void *) {
+  if (status != ESP_ZB_ZDP_STATUS_SUCCESS || response == nullptr) return;
+  Event *event = new (std::nothrow) Event{Event::Type::Located};
+  if (event == nullptr) return;
+  event->ieee = toIeee(response->ieee_addr);
+  event->shortAddress = response->nwk_addr;
+  g_radio->push(event);
+}
+
+void onNodeDescriptor(esp_zb_zdp_status_t status, uint16_t address, esp_zb_af_node_desc_t *node, void *) {
+  esp_zb_ieee_addr_t ieee;
+  if (status != ESP_ZB_ZDP_STATUS_SUCCESS || node == nullptr || esp_zb_ieee_address_by_short(address, ieee) != ESP_OK) return;
+  Event *event = new (std::nothrow) Event{Event::Type::Announce};
+  if (event == nullptr) return;
+  event->ieee = toIeee(ieee);
+  event->shortAddress = address;
+  event->value = node->mac_capability_flags;
+  g_radio->push(event);
+}
 
 void startCommissioning(uint8_t mode) { esp_zb_bdb_start_top_level_commissioning(mode); }
 
@@ -214,6 +235,12 @@ void EspRadio::poll(Coordinator &coordinator) {
       case Event::Type::Leave:
         coordinator.onLeave(event->ieee, event->value != 0);
         break;
+      case Event::Type::Located:
+        coordinator.onLocated(event->ieee, event->shortAddress);
+        break;
+      case Event::Type::Refused:
+        coordinator.onRefused(event->ieee);
+        break;
       case Event::Type::Message:
         coordinator.onMessage(event->shortAddress, event->endpoint, event->cluster,
                               event->data.data(), event->data.size(), event->value);
@@ -298,6 +325,31 @@ void EspRadio::send(uint16_t shortAddress, uint8_t endpoint, uint16_t cluster,
   if (error != ESP_OK) log_w("Invio a %04X fallito: %s", shortAddress, esp_err_to_name(error));
 }
 
+bool EspRadio::ownerOf(uint16_t shortAddress, Ieee &ieee) {
+  StackLock lock;
+  esp_zb_ieee_addr_t address;
+  if (esp_zb_ieee_address_by_short(shortAddress, address) != ESP_OK) return false;
+  ieee = toIeee(address);
+  return true;
+}
+
+void EspRadio::locate(const Ieee &ieee) {
+  if (network_ != Network::Ready) return;
+  StackLock lock;
+  esp_zb_zdo_nwk_addr_req_param_t request = {};
+  request.dst_nwk_addr = TO_AWAKE_DEVICES;
+  std::copy(ieee.begin(), ieee.end(), request.ieee_addr_of_interest);
+  esp_zb_zdo_nwk_addr_req(&request, onAddress, nullptr);
+}
+
+void EspRadio::introduce(uint16_t shortAddress) {
+  if (network_ != Network::Ready) return;
+  StackLock lock;
+  esp_zb_zdo_node_desc_req_param_t request = {};
+  request.dst_nwk_addr = shortAddress;
+  esp_zb_zdo_node_desc_req(&request, onNodeDescriptor, nullptr);
+}
+
 Ieee EspRadio::localAddress() {
   StackLock lock;
   esp_zb_ieee_addr_t address;
@@ -360,6 +412,16 @@ extern "C" void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal) {
       }
       event->ieee = zb::toIeee(params->device_addr);
       event->value = params->rejoin;
+      g_radio->push(event);
+      break;
+    }
+    case ESP_ZB_ZDO_SIGNAL_DEVICE_AUTHORIZED: {
+      const auto *params = static_cast<esp_zb_zdo_signal_device_authorized_params_t *>(
+          esp_zb_app_signal_get_params(p));
+      if (params == nullptr || params->authorization_status == 0) break;
+      auto *event = new (std::nothrow) EspRadio::Event{EspRadio::Event::Type::Refused};
+      if (event == nullptr) break;
+      event->ieee = zb::toIeee(params->long_addr);
       g_radio->push(event);
       break;
     }
