@@ -19,7 +19,7 @@ ripristino di fabbrica; le API lo ignorano se provi a cambiarlo. Il nome dell'im
 | **Configurazione** *(protetta da password)* | nome e aspetto, WiFi, portale, alimentazione, display, relè e sonda, Zigbee, schede, ingressi, sequenze, colori, Home Assistant |
 | **Sistema** *(stessa password)* | stato, bus seriale, orologio, rete, accesso e password, avvisi via email, diagnostica frame, aggiornamento, backup, manutenzione |
 
-Compaiono solo le voci che la scheda ha davvero: su Cerebro Lite non ci sono alimentazione, display, relè e Zigbee, su
+Compaiono solo le voci che la scheda ha davvero: su Cerebro ETH S3 non ci sono alimentazione, display, relè e Zigbee, su
 Cerebro Remote non si scelgono i pin, che sono quelli del circuito.
 
 Quando si cambia qualcosa in *Configurazione* o in *Sistema* compare in basso la barra **Modifiche non salvate**, con
@@ -254,7 +254,7 @@ Otto contatti fisici possono avviare una sequenza.
 - In *Configurazione → Ingressi* si assegnano **nome, stanza, preferito, sequenza da avviare** e la **notifica
   allo scatto**, con testo libero (vuoto = testo predefinito). Notifica e testo si sincronizzano col portale nei due
   sensi: la notifica vera la invia lui.
-- Su Cerebro Lite, in *Sistema → Collegamento degli ingressi* si scelgono **GPIO, pull-up, verso del contatto e
+- Su Cerebro ETH S3, in *Sistema → Collegamento degli ingressi* si scelgono **GPIO, pull-up, verso del contatto e
   antirimbalzo**. I GPIO predefiniti sono `1, 2, 21, 38, 39, 40, 41, 47`, tutti liberi sui connettori della scheda.
 
 Un ingresso abilitato compare nel controllo come tile della sua stanza (e tra i preferiti, se marcato):

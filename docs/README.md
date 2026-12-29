@@ -2,7 +2,7 @@
 
 Firmware gateway del protocollo AlgoDomo 1.6, per due schede:
 
-- **Cerebro Lite** — LilyGO T-ETH-Lite ESP32S3, con Ethernet;
+- **Cerebro ETH S3** — LilyGO T-ETH-Lite ESP32S3, con Ethernet;
 - **Cerebro Remote** — display, RS485, batteria e coordinatore Zigbee.
 
 Le pagine 01–10 valgono per entrambe dove non è indicato altro; le differenze sono nella 11.
@@ -25,7 +25,7 @@ Le pagine 01–10 valgono per entrambe dove non è indicato altro; le differenze
 
 ```
         ┌──────────────────────────────────────────────────────────────┐
-        │                   Cerebro Lite (ESP32-S3)                    │
+        │                   Cerebro ETH S3 (ESP32-S3)                  │
         │                                                              │
  Bus    │  UART 9600 8N1  ┌───────────┐    ┌────────────────────────┐  │
 schede ─┼─────────────────┤ protocollo├────┤ entità + stato (RAM)   │  │

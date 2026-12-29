@@ -1,4 +1,4 @@
-# Cerebro Lite - tabella partizioni 4MB con doppia app (OTA) e filesystem LittleFS
+# Cerebro Remote - tabella partizioni 4MB con doppia app (OTA) e filesystem LittleFS
 # Name,     Type, SubType,  Offset,   Size,     Flags
 nvs,        data, nvs,      0x9000,   0x5000,
 otadata,    data, ota,      0xe000,   0x2000,

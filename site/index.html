@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Cerebro Lite · flash del firmware dal browser</title>
-<meta name="description" content="Installa il firmware di Cerebro Lite e Cerebro Remote direttamente dal browser, senza installare nulla." />
+<title>Smart Domo Cerebro · flash del firmware dal browser</title>
+<meta name="description" content="Installa il firmware di Cerebro ETH S3 e Cerebro Remote direttamente dal browser, senza installare nulla." />
 <style>
   :root {
     --background: #ffffff;
@@ -52,7 +52,7 @@
 <header>
   <div class="wrap">
     <h1>Cerebro</h1>
-    <p class="lead" style="margin:0">Gateway locale del protocollo AlgoDomo 1.6, nelle versioni Cerebro Lite (LilyGO T-ETH-Lite ESP32S3) e Cerebro Remote (con display e Zigbee) — interfaccia web, MQTT per Home Assistant, ponte verso Smart Domo Cerebro.</p>
+    <p class="lead" style="margin:0">Gateway locale del protocollo AlgoDomo 1.6, nelle versioni Cerebro ETH S3 (LilyGO T-ETH-Lite ESP32S3) e Cerebro Remote (con display e Zigbee) — interfaccia web, MQTT per Home Assistant, ponte verso Smart Domo Cerebro.</p>
   </div>
 </header>
 
@@ -60,11 +60,11 @@
   <section>
     <h2>1 · Installa il firmware dal browser</h2>
     <p>Collega la scheda al computer via USB e premi il pulsante. Serve <strong>Chrome</strong>, <strong>Edge</strong> o <strong>Opera</strong> su desktop (Web Serial non è supportato da Safari e Firefox).</p>
-    <h3>Cerebro Lite</h3>
+    <h3>Cerebro ETH S3</h3>
     <div class="flash">
       <esp-web-install-button manifest="./manifest.json">
         <button slot="activate" style="font:inherit;font-weight:600;border:2px solid #111;background:#111;color:#fff;padding:0.6rem 1.1rem;cursor:pointer">
-          Installa Cerebro Lite
+          Installa Cerebro ETH S3
         </button>
         <span slot="unsupported" class="fallback">
           Questo browser non supporta Web Serial: apri la pagina con Chrome o Edge da computer.
@@ -76,7 +76,7 @@
       <span class="lead">Versione pubblicata: <span class="mono" id="version">…</span></span>
     </div>
 
-    <h3>Cerebro Remote</h3>
+    <h3>Cerebro Remote C6</h3>
     <p>I micro sono due e si programmano uno alla volta, ognuno dalla <strong>sua</strong> porta USB. Prima il gateway (U1), poi il coordinatore Zigbee (U6, lo XIAO).</p>
     <div class="flash">
       <esp-web-install-button manifest="./manifest-remote.json">
@@ -92,11 +92,11 @@
         <span slot="unsupported"></span><span slot="not-allowed"></span>
       </esp-web-install-button>
     </div>
-    <p class="lead" style="margin-top:0.5rem">Hanno lo stesso tipo di chip: il browser non può accorgersi di uno scambio, controlla quale USB è collegata.</p>
+    <p class="lead" style="margin-top:0.5rem">Hanno lo stesso tipo di chip: il browser non può accorgersi di uno scambio, controlla quale USB è collegata. Il Cerebro Remote S3 si installa dal portale, in <em>Tools → Firmware</em>.</p>
 
     <h3>Se la scheda non compare</h3>
     <ul>
-      <li>Cerebro Lite: la T-ETH-Lite ESP32S3 <strong>non ha un convertitore USB-seriale a bordo</strong>: usa la porta USB nativa (header <code>USB_D+/USB_D-</code>) oppure un programmatore esterno (CH340/CP2102) sui pin <code>TXD/RXD</code>.</li>
+      <li>Cerebro ETH S3: la T-ETH-Lite ESP32S3 <strong>non ha un convertitore USB-seriale a bordo</strong>: usa la porta USB nativa (header <code>USB_D+/USB_D-</code>) oppure un programmatore esterno (CH340/CP2102) sui pin <code>TXD/RXD</code>.</li>
       <li>Con il programmatore esterno tieni premuto <code>IO0</code> mentre premi <code>RST</code> per entrare in modalità download.</li>
       <li>Su macOS e Linux può servire il driver del convertitore; su Windows controlla in Gestione dispositivi che la porta COM sia presente.</li>
     </ul>
@@ -126,7 +126,7 @@
 
   <section>
     <h2>3 · Collegamento al bus AlgoDomo</h2>
-    <p>Il firmware parla il protocollo 1.6 su seriale 9600 8N1. I pin sono configurabili dall'interfaccia (Sistema → Bus seriale); i valori di fabbrica di Cerebro Lite sono qui sotto. Su Cerebro Remote il transceiver RS485 è già sulla scheda: basta collegare A e B.</p>
+    <p>Il firmware parla il protocollo 1.6 su seriale 9600 8N1. I pin sono configurabili dall'interfaccia (Sistema → Bus seriale); i valori di fabbrica di Cerebro ETH S3 sono qui sotto. Su Cerebro Remote il transceiver RS485 è già sulla scheda: basta collegare A e B.</p>
     <table>
       <tr><th>Segnale</th><th>GPIO</th><th>Connettore</th></tr>
       <tr><td>TX verso le schede</td><td>17</td><td>P2</td></tr>

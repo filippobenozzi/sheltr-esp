@@ -2,18 +2,21 @@
 
 Versione del gateway per la scheda **Cerebro Remote** (PCB «USR_Backup»): display, RS485, orologio,
 batteria di riserva e un secondo micro che fa da **coordinatore Zigbee**. Non ha l'Ethernet: sta in rete
-via WiFi, e raggiunge il portale col WiFi oppure con un modulo 4G DR154. Tutto il resto (schede, stanze, sequenze, MQTT, portale) è identico a Cerebro Lite.
+via WiFi, e raggiunge il portale col WiFi oppure con un modulo 4G DR154. Tutto il resto (schede, stanze, sequenze, MQTT, portale) è identico a Cerebro ETH S3.
 
 | Sigla | Componente | Compito |
 |---|---|---|
-| U1 | ESP32-C6-Zero | gateway: WiFi, interfaccia, bus, display |
+| U1 | ESP32-C6-Zero o ESP32-S3-Zero | gateway: WiFi, interfaccia, bus, display |
 | U6 | Seeed XIAO ESP32-C6 | coordinatore Zigbee |
 | — | MAX13487 | bus RS485 (direzione automatica) |
 | — | SH1106 128×64, DS3231 | display e orologio, sullo stesso I2C |
 
 U1 e U6 si parlano su una seriale interna a 115200 baud.
 
-> La C3-Zero ha la stessa impronta ma **non** si può montare al posto della C6-Zero: il relè K1 cadrebbe sul
+Al posto di U1 vanno due moduli con la stessa impronta, ognuno col suo firmware: **Cerebro Remote C6** (ESP32-C6-Zero,
+quello collaudato) e **Cerebro Remote S3** (ESP32-S3-Zero, stesse funzioni, **non ancora provato su una scheda vera**).
+
+> La C3-Zero ha la stessa impronta ma **non** si può montare al posto loro: il relè K1 cadrebbe sul
 > pin di BOOT (il chip resterebbe in download a ogni accensione) e l'I2C sui pin della USB.
 
 ## Installazione
@@ -23,8 +26,9 @@ I due micro si programmano **uno alla volta**, ciascuno dalla propria USB, dalla
 tiene la configurazione) oppure da riga di comando:
 
 ```bash
-# U1, gateway
+# U1, gateway: secondo il modulo montato
 pio run -d boards/cerebro-remote -e cerebro-remote-c6 -t upload
+pio run -d boards/cerebro-remote -e cerebro-remote-s3 -t upload
 
 # U6, coordinatore Zigbee
 pio run -d boards/zigbee-coordinator -t upload
@@ -251,23 +255,23 @@ Se la sonda è dentro il quadro legge più caldo della stanza: in *Avanzate* c'�
 > I relè comandano carichi veri: controlla che portata e collegamento siano adatti, e che la caldaia abbia le sue
 > protezioni. Il gateway non sostituisce un termostato di sicurezza.
 
-## Pin (U1, ESP32-C6-Zero)
+## Pin (U1)
 
-| Funzione | GPIO |
-|---|---|
-| RS485 TX / RX | 17 / 16 |
-| Verso U6 TX / RX | 4 / 5 |
-| I2C SDA / SCL (display, DS3231) | 15 / 14 |
-| Sonda Dallas | 20 |
-| Presenza rete elettrica | 0 |
-| Ingressi 1 / 2 (optoisolati) | 2 / 1 |
-| Tasti 1 / 2 / 3 | 3 / 22 / 21 |
-| Relè 1 / 2 | 19 / 18 |
+| Funzione | GPIO su C6-Zero | GPIO su S3-Zero |
+|---|---|---|
+| RS485 TX / RX | 17 / 16 | 44 / 43 |
+| Verso U6 TX / RX | 4 / 5 | 5 / 6 |
+| I2C SDA / SCL (display, DS3231) | 15 / 14 | 12 / 13 |
+| Sonda Dallas | 20 | 9 |
+| Presenza rete elettrica | 0 | 1 |
+| Ingressi 1 / 2 (optoisolati) | 2 / 1 | 3 / 2 |
+| Tasti 1 / 2 / 3 | 3 / 22 / 21 | 4 / 7 / 8 |
+| Relè 1 / 2 | 19 / 18 | 10 / 11 |
 
-I due ingressi e i tasti sono gli ingressi digitali 1–5 e si assegnano come su Cerebro Lite (i tasti, finché il display
+I due ingressi e i tasti sono gli ingressi digitali 1–5 e si assegnano come su Cerebro ETH S3 (i tasti, finché il display
 non è in modalità termostato). Sul pannello, da sinistra, i tasti sono 3, 2 e 1. I relè si usano da
 [Relè e sonda](#relè-e-sonda-a-bordo).
 
 Sul PCB attuale RX del transceiver, sonda Dallas e I2C hanno le resistenze o l'uscita a **5 V**, mentre i pin
-del C6 reggono 3,3 V: funziona, ma va corretto nella prossima revisione (alimentazione a 3,3 V o
+dei due moduli reggono 3,3 V: funziona, ma va corretto nella prossima revisione (alimentazione a 3,3 V o
 traslatori di livello).

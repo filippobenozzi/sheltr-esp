@@ -22,6 +22,7 @@ resta sul core 2. Usano una cartella PlatformIO propria (`~/.platformio-arduino3
 
 ```bash
 pio run -d boards/cerebro-remote -e cerebro-remote-c6     # gateway (U1), stessi sorgenti di src/
+pio run -d boards/cerebro-remote -e cerebro-remote-s3     # lo stesso, col modulo S3-Zero
 pio run -d boards/zigbee-coordinator                      # coordinatore Zigbee (U6)
 ```
 
@@ -110,7 +111,7 @@ I gateway cercano gli aggiornamenti sul **portale**, che distribuisce i firmware
 `backend/firmware`. Una versione nuova si fa così, col progetto `sheltr-cloud` accanto a questo:
 
 1. alza `SHELTR_FW_VERSION` in `platformio.ini` e in `boards/*/platformio.ini` (uguale nei tre file) e fai il commit;
-2. `scripts/publish.sh` fa le prove, compila i tre firmware e li copia nel portale con versione e impronte;
+2. `scripts/publish.sh` fa le prove, compila i quattro firmware e li copia nel portale con versione e impronte;
 3. nel portale fai il commit e lancia `scripts/release.sh`. Aggiornato il server, i gateway vedono la versione nuova.
 
 La versione si confronta per numero: senza alzarla nessuno si accorge del cambiamento, e lo script si ferma.
@@ -120,7 +121,8 @@ La versione si confronta per numero: senza alzarla nessuno si accorge del cambia
 `.github/workflows/build.yml`, su GitHub a ogni push su `main`:
 
 1. **test** — `scripts/test.sh`.
-2. **build** e **remote** — compilano i tre firmware e ne caricano gli artefatti.
+2. **build** e **remote** — compilano i firmware (non il Cerebro Remote S3, che esce solo dal portale) e ne caricano gli
+   artefatti.
 3. **prerelease** — pubblica la release `v<versione>-build.<numero>`. Serve ai gateway **fino alla 0.7.1**, che cercano
    gli aggiornamenti lì: quando sono tutti alla 0.8.0 si può togliere.
 4. **pages** — ricostruisce la pagina di flash su GitHub Pages.

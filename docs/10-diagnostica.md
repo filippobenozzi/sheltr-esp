@@ -107,8 +107,8 @@ ripetuto. Non rientra nell'elenco finché non si riapre l'abbinamento. Per usarl
 
 ### OTA fallito
 
-- Carica il file `-firmware.bin` del tuo modello (`sheltr-esp-…` per Cerebro Lite, `cerebro-remote-c6-…` per
-  Cerebro Remote), non il `-merged.bin`.
+- Carica il file `-firmware.bin` del tuo modello (`sheltr-esp-…` per Cerebro ETH S3, `cerebro-remote-c6-…` o
+  `cerebro-remote-s3-…` per Cerebro Remote, secondo il modulo), non il `-merged.bin`.
 - Controlla lo spazio libero della partizione OTA in *Sistema*.
 - Se il dispositivo si riavvia senza aggiornarsi, riflasha da seriale: la configurazione resta salvata su
   LittleFS.

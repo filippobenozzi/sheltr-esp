@@ -212,7 +212,7 @@ jobs:
             git log -1 --pretty=format:'%s%n%n%b'
             printf '\n\n'
             printf 'I file `-merged.bin` sono immagini complete da scrivere a `0x0` (da seriale o dal browser); i `-firmware.bin` servono all aggiornamento da Sistema -> Aggiornamento firmware. Dalla 0.8.0 i gateway si aggiornano dal portale Smart Domo Cerebro, non da qui.\n\n'
-            printf -- '- `sheltr-esp-*`: Cerebro Lite (LilyGO T-ETH-Lite ESP32S3)\n'
+            printf -- '- `sheltr-esp-*`: Cerebro ETH S3 (LilyGO T-ETH-Lite ESP32S3)\n'
             printf -- '- `cerebro-remote-c6-*`: Cerebro Remote, gateway (U1)\n'
             printf -- '- `cerebro-remote-zigbee-*`: Cerebro Remote, coordinatore Zigbee (U6): si aggiorna dalla sua USB\n'
           } > notes.md
@@ -247,7 +247,7 @@ jobs:
           body: |
             Firmware Cerebro ${{ needs.build.outputs.version }}.
 
-            - `sheltr-esp-*`: Cerebro Lite (LilyGO T-ETH-Lite ESP32S3)
+            - `sheltr-esp-*`: Cerebro ETH S3 (LilyGO T-ETH-Lite ESP32S3)
             - `cerebro-remote-c6-*`: Cerebro Remote, gateway (U1)
             - `cerebro-remote-zigbee-*`: Cerebro Remote, coordinatore Zigbee (U6)
 

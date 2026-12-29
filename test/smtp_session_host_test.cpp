@@ -107,7 +107,7 @@ smtp::Config baseConfig() {
   config.username = "sheltr";
   config.password = "segreta";
   config.from = "gateway@casa.test";
-  config.fromName = "Cerebro Lite";
+  config.fromName = "Cerebro ETH S3";
   return config;
 }
 
@@ -167,7 +167,7 @@ int main() {
               sent.find("Content-Type: text/plain; charset=UTF-8") != std::string::npos &&
               sent.find("\r\n.\r\n") != std::string::npos);
     check("i destinatari non compaiono nelle intestazioni",
-          sent.find("To: Cerebro Lite <gateway@casa.test>") != std::string::npos &&
+          sent.find("To: Cerebro ETH S3 <gateway@casa.test>") != std::string::npos &&
               sent.find("To: mario@casa.test") == std::string::npos);
     check("chiusura con QUIT", sent.find("QUIT\r\n") != std::string::npos);
   }

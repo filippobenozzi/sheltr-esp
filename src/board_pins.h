@@ -129,7 +129,7 @@
   {"Ingresso 1", "Ingresso 2", "Ingresso 3", "Ingresso 4", "Ingresso 5", "Ingresso 6", \
    "Ingresso 7", "Ingresso 8"}
 
-#define SHELTR_PRODUCT_NAME "Cerebro Lite"
+#define SHELTR_PRODUCT_NAME "Cerebro ETH S3"
 #ifndef SHELTR_BOARD_NAME
 #define SHELTR_BOARD_NAME "T-ETH-Lite-ESP32S3"
 #endif

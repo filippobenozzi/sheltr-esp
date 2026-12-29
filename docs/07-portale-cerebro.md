@@ -29,14 +29,14 @@ un'altra da solo.
 
 ## Collegamento tramite modulo USR DR154 (senza rete propria)
 
-Il gateway può arrivare al portale in due modi: con la **sua rete** (WiFi, o cavo sul Cerebro Lite) oppure
+Il gateway può arrivare al portale in due modi: con la **sua rete** (WiFi, o cavo sul Cerebro ETH S3) oppure
 attraverso un modulo 4G **USR DR154** collegato in RS485. Col DR154 il WiFi di casa non serve: resta utile solo per
 aprire l'interfaccia locale.
 
 1. **Fili.**
    - *Cerebro Remote*: il DR154 va sul **connettore bianco sotto la USB** del gateway, che gli dà anche i 12 V
      ([piedinatura](11-cerebro-remote.md#connettori-del-bus-e-del-dr154)). Sta sullo stesso RS485 delle schede.
-   - *Cerebro Lite*: su una seriale a parte, con un transceiver (di default **GPIO1 = TX**, **GPIO3 = RX**).
+   - *Cerebro ETH S3*: su una seriale a parte, con un transceiver (di default **GPIO1 = TX**, **GPIO3 = RX**).
 2. **Modulo.** Nel portale, *Dispositivi → Configura dispositivo → Modulo DR154 (via USB)*: la configurazione è la
    stessa per tutti i moduli, a **9600 8N1**.
 3. **Gateway.** *Configurazione → Portale* → **Modulo DR154**, poi **Collega**.

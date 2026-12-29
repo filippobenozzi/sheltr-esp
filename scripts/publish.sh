@@ -3,7 +3,7 @@
 #
 #   scripts/publish.sh [cartella di sheltr-cloud]     (di solito ../sheltr-cloud)
 #
-# Fa le prove, compila i tre firmware da questo commit e li copia in backend/firmware del
+# Fa le prove, compila i quattro firmware da questo commit e li copia in backend/firmware del
 # portale, con versione, dimensioni e impronte (manifest.json). Escono alla prossima versione
 # del portale: si salva il commit di la' e si lancia  scripts/release.sh.
 #
@@ -59,6 +59,7 @@ build() { # cartella, ambiente
   "$pio" run -d "$1" -e "$2" >"$work/log" 2>&1 || { tail -n 40 "$work/log" >&2; exit 1; }
 }
 build boards/cerebro-remote cerebro-remote-c6
+build boards/cerebro-remote cerebro-remote-s3
 build boards/zigbee-coordinator zigbee-coordinator
 build . t-eth-lite-esp32s3
 
@@ -69,6 +70,7 @@ target, version, commit, notes = pathlib.Path(sys.argv[1]), *sys.argv[2:5]
 APP = 0x10000  # dove comincia il programma nell'immagine completa
 builds = {
     "remote": ("boards/cerebro-remote/.pio/build/cerebro-remote-c6", "cerebro-remote-c6-merged.bin", True),
+    "remote-s3": ("boards/cerebro-remote/.pio/build/cerebro-remote-s3", "cerebro-remote-s3-merged.bin", True),
     "zigbee": ("boards/zigbee-coordinator/.pio/build/zigbee-coordinator", "cerebro-remote-zigbee-merged.bin", False),
     "lite": (".pio/build/t-eth-lite-esp32s3", "sheltr-esp-merged.bin", True),
 }

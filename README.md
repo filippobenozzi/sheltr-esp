@@ -14,8 +14,8 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
 
 | Dispositivo | Scheda | In più |
 |---|---|---|
-| **Cerebro Lite** | LilyGO T-ETH-Lite ESP32S3 | Ethernet |
-| **Cerebro Remote** | ESP32-C6-Zero + XIAO ESP32-C6 | [display con termostato](docs/11-cerebro-remote.md#display-e-tasti), RS485 a bordo, [batteria di riserva](docs/11-cerebro-remote.md#alimentazione-e-batteria), [dispositivi Zigbee](docs/11-cerebro-remote.md#zigbee) |
+| **Cerebro ETH S3** | LilyGO T-ETH-Lite ESP32S3 | Ethernet |
+| **Cerebro Remote** | ESP32-C6-Zero o ESP32-S3-Zero, più XIAO ESP32-C6 | [display con termostato](docs/11-cerebro-remote.md#display-e-tasti), RS485 a bordo, [batteria di riserva](docs/11-cerebro-remote.md#alimentazione-e-batteria), [dispositivi Zigbee](docs/11-cerebro-remote.md#zigbee) |
 
 ## Cosa fa
 
@@ -85,8 +85,9 @@ lib/ETHClass2/       driver Ethernet W5500 fornito da LilyGO (MIT)
 
 ```bash
 pip install platformio
-pio run -e t-eth-lite-esp32s3                             # Cerebro Lite
-pio run -d boards/cerebro-remote -e cerebro-remote-c6     # Cerebro Remote, gateway
+pio run -e t-eth-lite-esp32s3                             # Cerebro ETH S3
+pio run -d boards/cerebro-remote -e cerebro-remote-c6     # Cerebro Remote C6, gateway
+pio run -d boards/cerebro-remote -e cerebro-remote-s3     # Cerebro Remote S3, gateway
 pio run -d boards/zigbee-coordinator                      # Cerebro Remote, coordinatore Zigbee
 ```
 
@@ -94,9 +95,9 @@ Il primo comando produce `.pio/build/t-eth-lite-esp32s3/firmware.bin` (per l'OTA
 `sheltr-esp-merged.bin` (immagine completa da scrivere a `0x0`). I gateway si
 aggiornano dal portale: [come si pubblica una versione](docs/09-sviluppo.md#pubblicare-una-versione).
 
-## Mappa GPIO usati (Cerebro Lite)
+## Mappa GPIO usati (Cerebro ETH S3)
 
-Quella di Cerebro Remote è in [docs/11](docs/11-cerebro-remote.md#pin-u1-esp32-c6-zero).
+Quella di Cerebro Remote è in [docs/11](docs/11-cerebro-remote.md#pin-u1).
 
 | Funzione | GPIO |
 |---|---|

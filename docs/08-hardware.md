@@ -1,6 +1,6 @@
 # 08 · Hardware e cablaggio
 
-Questa pagina riguarda **Cerebro Lite**; per Cerebro Remote vedi [11 · Cerebro Remote](11-cerebro-remote.md).
+Questa pagina riguarda **Cerebro ETH S3**; per Cerebro Remote vedi [11 · Cerebro Remote](11-cerebro-remote.md).
 
 ## Scheda
 
