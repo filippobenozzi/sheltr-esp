@@ -5,6 +5,9 @@
 //
 //   sinistra  -0,5 °C        centro  accende e spegne        destra  +0,5 °C
 //
+// I due esterni insieme cambiano pagina, se sul display c'e' piu' di un termostato; tenendone
+// premuto uno, ogni tocco dell'altro ne passa una.
+//
 // Tenendo premuto - o + si scorre veloci. Come nell'interfaccia web il valore parte dopo tre
 // secondi di pausa, cosi' una regolazione di 3 gradi manda un comando solo. Tenendo premuto
 // il tasto centrale si rivede la schermata con rete e indirizzo.
@@ -19,6 +22,7 @@ class Controls {
     bool minus = false;
     bool power = false;
     bool plus = false;
+    bool locked = false;  // la temperatura non si cambia: - e + servono solo per le pagine
   };
   struct Order {
     bool ready = false;
@@ -43,11 +47,29 @@ class Controls {
     const bool plus = plus_.update(raw.plus, now);
     const bool power = power_.update(raw.power, now);
 
-    if ((minus || plus) && info(now)) {
+    if (minus_.released() || plus_.released()) stepped_ = false;
+    if ((minus || plus) && minus_.down() && plus_.down()) {
+      const Key &first = minus ? plus_ : minus_;
+      if (now - first.since() < REPEAT_AFTER_MS || first.ignored()) {
+        // Il primo dei due aveva gia' cambiato la temperatura: come non detto.
+        if (stepped_) {
+          pending_ = pendingBefore_;
+          value_ = valueBefore_;
+        }
+        turn_ = !power_.down();
+        closeInfo();
+      }
+      stepped_ = false;
+      minus_.ignore();
+      plus_.ignore();
+    } else if ((minus || plus) && info(now)) {
       closeInfo();  // il primo tocco chiude soltanto
       minus_.ignore();
       plus_.ignore();
-    } else if (minus_.fires(minus, now) != plus_.fires(plus, now)) {
+    } else if (minus_.fires(minus, now) != plus_.fires(plus, now) && !raw.locked) {
+      stepped_ = true;
+      pendingBefore_ = pending_;
+      valueBefore_ = value_;
       const float base = pending_ ? value_ : setpoint;
       const int half = static_cast<int>(base * 2.0f + 0.5f) + (plus_.down() ? 1 : -1);
       value_ = clamp(static_cast<float>(half) * STEP);
@@ -80,13 +102,24 @@ class Controls {
 
     const bool held = minus_.down() || plus_.down();
     if (pending_ && held) sendAt_ = now + SEND_AFTER_MS;
-    if (pending_ && static_cast<int32_t>(now - sendAt_) >= 0) {
-      order_ = Order();
-      order_.ready = true;
-      order_.hasSetpoint = true;
-      order_.setpoint = value_;
-      pending_ = false;
-    }
+    if (pending_ && static_cast<int32_t>(now - sendAt_) >= 0) sendNow();
+  }
+
+  // La regolazione in attesa parte subito: si sta passando a un altro termostato.
+  void sendNow() {
+    if (!pending_) return;
+    order_ = Order();
+    order_.ready = true;
+    order_.hasSetpoint = true;
+    order_.setpoint = value_;
+    pending_ = false;
+  }
+
+  // Va cambiata pagina: true una volta sola.
+  bool takeTurn() {
+    const bool turn = turn_;
+    turn_ = false;
+    return turn;
   }
 
   // Comando da eseguire, una volta sola.
@@ -130,6 +163,7 @@ class Controls {
       return true;
     }
     void ignore() { ignored_ = down_; }
+    bool ignored() const { return ignored_; }
     bool down() const { return down_; }
     bool released() const { return released_; }
     uint32_t since() const { return since_; }
@@ -154,6 +188,10 @@ class Controls {
   bool pending_ = false;
   float value_ = 0;
   uint32_t sendAt_ = 0;
+  bool stepped_ = false;  // il tasto ancora premuto ha appena cambiato la temperatura
+  bool pendingBefore_ = false;
+  float valueBefore_ = 0;
+  bool turn_ = false;
   bool longPress_ = false;
   bool info_ = false;
   uint32_t infoUntil_ = 0;

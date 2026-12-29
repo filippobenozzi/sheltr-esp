@@ -50,27 +50,33 @@ non ricevere le risposte.
 | Nessuna rete configurata, o rete non raggiungibile | nome e **password dell'hotspot**, indirizzo `192.168.4.1` |
 | In rete | nome del WiFi, **IP locale**, `cerebro.local`, dispositivi Zigbee |
 | Abbinamento in corso | conto alla rovescia e ultimo dispositivo trovato |
-| Modalità termostato | stanza, **temperatura** in grande, setpoint, acceso o spento |
+| Modalità termostato | nome, giorno e ora, **temperatura** in grande, setpoint, indirizzo di rete |
 | Tre tasti premuti insieme | conto alla rovescia del [riavvio](#riavvio-coi-tasti) |
 
-In alto data e ora, in basso alimentazione (`RETE`, `BATTERIA` o `USB`) e temperatura della sonda sulla scheda.
+Nelle schermate di rete ci sono in alto giorno e ora, in basso alimentazione (`RETE`, `BATTERIA` o `USB`) e temperatura della sonda sulla scheda.
 
 La password dell'hotspot è in chiaro sul display: quando il dispositivo è senza rete chi vede il quadro può comandare la
 casa; per il resto, WiFi compreso, serve la password di Configurazione. Quella dell'hotspot si cambia in *Sistema → Rete*.
 
 ### Modalità termostato
 
-In *Configurazione → Display e tasti* scegli **Termostato** e quale comandare, fra quelli sul bus, quelli Zigbee e i relè a bordo. Da
-quel momento i tre tasti servono a lui:
+In *Configurazione → Display e tasti* scegli **Termostato** e quali comandare, fra quelli sul bus, quelli Zigbee e i relè a
+bordo: ognuno ha la sua **pagina**. Da quel momento i tre tasti servono a loro:
 
 | Tasto | Cosa fa |
 |---|---|
 | sinistro | abbassa di mezzo grado (tenuto premuto, scorre) |
 | centrale | accende e spegne |
 | destro | alza di mezzo grado (tenuto premuto, scorre) |
+| sinistro e destro insieme | passa alla pagina dopo; tenendone premuto uno, ogni tocco dell'altro ne passa una |
+
+Accanto alla temperatura una **fiamma** dice che sta riscaldando, un **fiocco di neve** che sta raffrescando; in pausa non c'è
+niente. A sinistra compare una pila quando manca la corrente e si va a batteria. In fondo c'è l'**indirizzo di rete**, che
+lascia il posto agli avvisi (*Invio tra poco*, *Non risponde*, *Non collegato*), e a destra i pallini delle pagine, se sono
+più di una. Dopo un riavvio si riparte dalla prima.
 
 La temperatura scelta parte **dopo 3 secondi** di pausa, come dall'interfaccia web, fra 5 e 30 °C. Accendendo con un
-valore appena scelto parte subito quello; spegnendo lo si annulla.
+valore appena scelto parte subito quello; spegnendo lo si annulla; cambiando pagina parte subito.
 
 Tenendo premuto il tasto centrale per poco più di un secondo si rivedono per 15 secondi rete e indirizzo. Con la
 modalità attiva i tasti non fanno scattare gli ingressi 3–5.

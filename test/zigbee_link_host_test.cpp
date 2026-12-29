@@ -126,7 +126,7 @@ int main() {
   // Il display e una sequenza usano la valvola.
   const String board = cfg::findBoardByZigbee(VALVE)->id;
   cfg::config().display.showThermostat = true;
-  cfg::config().display.thermostat = cfg::entityId(board, 1);
+  cfg::config().display.thermostats = {cfg::entityId(board, 1)};
   cfg::Sequence sequence;
   sequence.id = "notte";
   cfg::SequenceStep step;
@@ -187,7 +187,7 @@ int main() {
   replyDevice(VALVE);
   run(1000);
   cfg::config().display.showThermostat = true;
-  cfg::config().display.thermostat = cfg::entityId(cfg::findBoardByZigbee(VALVE)->id, 1);
+  cfg::config().display.thermostats = {cfg::entityId(cfg::findBoardByZigbee(VALVE)->id, 1)};
   check(zigbee::reset(error) && cfg::config().boards.empty() && !cfg::config().display.showThermostat, "rete da zero");
 
   zigbee::restart();

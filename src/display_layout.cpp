@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <vector>
+
+#include "font5x7.h"
 #include "font8x8_basic.h"
 
 namespace display {
@@ -56,6 +59,98 @@ void centerTall(Canvas &out, size_t page, const std::string &text) {
       out.pages[page][at] = static_cast<uint8_t>(tall & 0xFF);
       out.pages[page + 1][at] = static_cast<uint8_t>(tall >> 8);
     }
+  }
+}
+
+// Carattere piccolo e proporzionale, per le righe dove devono stare in due. Le cifre restano
+// tutte larghe uguali: l'ora non balla.
+size_t smallGlyph(char c, const uint8_t *&columns) {
+  if (c < 0x20 || c > 0x7E) c = '?';
+  columns = font5x7[c - 0x20];
+  if (c == ' ') return 3;
+  size_t from = 0;
+  size_t to = 5;
+  if (c < '0' || c > '9') {
+    while (from < 4 && columns[from] == 0) from++;
+    while (to > from + 1 && columns[to - 1] == 0) to--;
+  }
+  columns += from;
+  return to - from;
+}
+
+size_t smallWidth(const std::string &text) {
+  size_t width = 0;
+  const uint8_t *columns;
+  for (char c : text) width += smallGlyph(c, columns) + 1;
+  return width == 0 ? 0 : width - 1;
+}
+
+void small(Canvas &out, size_t page, const std::string &text, size_t left) {
+  for (char c : text) {
+    const uint8_t *columns;
+    const size_t width = smallGlyph(c, columns);
+    for (size_t x = 0; x < width; x++) {
+      if (left + x < WIDTH) out.pages[page][left + x] = columns[x];
+    }
+    left += width + 1;
+  }
+}
+
+// Come fit(), ma a misura di pixel e senza spezzare le parole, se ci stanno.
+std::string fitSmall(const std::string &text, unsigned tick, size_t width) {
+  if (smallWidth(text) <= width) return text;
+  std::vector<std::string> parts;
+  for (size_t at = 0; at < text.size();) {
+    size_t length = 1;
+    while (at + length < text.size() && smallWidth(text.substr(at, length + 1)) <= width) length++;
+    const size_t space = at + length < text.size() ? text.rfind(' ', at + length) : std::string::npos;
+    if (space != std::string::npos && space > at) length = space - at;
+    parts.push_back(text.substr(at, length));
+    at += length;
+    while (at < text.size() && text[at] == ' ') at++;
+  }
+  return parts[tick % parts.size()];
+}
+
+// Disegni da 16 righe: il bit alto e' il pixel di sinistra.
+constexpr uint16_t FLAME[16] = {
+    0b0000001000000000, 0b0000001100000000, 0b0000001110000000, 0b0000011111000000,
+    0b0000011111000000, 0b0000111111100000, 0b0001111111101000, 0b0011111111111000,
+    0b0011111111111100, 0b0111111011111100, 0b0111110011111110, 0b0111110001111110,
+    0b0111100000111110, 0b0011100000111100, 0b0001110001111000, 0b0000111111100000,
+};
+constexpr uint16_t SNOWFLAKE[16] = {
+    0b0000000100000000, 0b0000010101000000, 0b0010001110001000, 0b0010000100001000,
+    0b1111000100011110, 0b0001100100110000, 0b0100110101100100, 0b0010011111001000,
+    0b1111111111111110, 0b0010011111001000, 0b0100110101100100, 0b0001100100110000,
+    0b1111000100011110, 0b0010000100001000, 0b0010001110001000, 0b0000010101000000,
+};
+constexpr uint16_t BATTERY[16] = {
+    0, 0, 0, 0, 0b0111111111110000, 0b0100000000010000, 0b0101110000011100, 0b0101110000011100,
+    0b0101110000011100, 0b0101110000011100, 0b0100000000010000, 0b0111111111110000, 0, 0, 0, 0,
+};
+
+void icon(Canvas &out, size_t page, size_t left, const uint16_t (&rows)[16]) {
+  for (size_t y = 0; y < 16; y++) {
+    for (size_t x = 0; x < 16; x++) {
+      if (rows[y] & (0x8000 >> x)) out.pages[page + y / 8][left + x] |= static_cast<uint8_t>(1 << (y % 8));
+    }
+  }
+}
+
+// Un pallino per pagina, pieno quello della pagina che si guarda; se sono tante, "7/12".
+void pageMarks(Canvas &out, size_t page, unsigned current, unsigned total) {
+  if (total < 2) return;
+  if (total > 6) {
+    const std::string text = std::to_string(current + 1) + "/" + std::to_string(total);
+    const size_t width = smallWidth(text);
+    if (width < WIDTH) small(out, page, text, WIDTH - width);
+    return;
+  }
+  static const uint8_t ring[5] = {0x1C, 0x22, 0x22, 0x22, 0x1C};
+  static const uint8_t disc[5] = {0x1C, 0x3E, 0x3E, 0x3E, 0x1C};
+  for (unsigned i = 0; i < total; i++) {
+    memcpy(out.pages[page] + WIDTH - (total - i) * 7 + 2, i == current ? disc : ring, sizeof(ring));
   }
 }
 
@@ -151,11 +246,17 @@ std::string degrees(float value) {
 }
 
 void drawThermostat(const View &view, Canvas &out) {
-  // Il nome a sinistra (a pezzi, se e' lungo) e l'ora a destra.
-  split(out, 0, fit(plain(view.name), view.tick, COLUMNS - 6), view.hasTime ? view.time.substr(0, 5) : "");
+  // Il nome a sinistra (a pezzi, se e' lungo), giorno e ora a destra.
+  const std::string when = view.hasTime ? view.date.substr(0, 5) + " " + view.time.substr(0, 5) : "";
+  const size_t clock = smallWidth(when);
+  small(out, 0, when, WIDTH - clock);
+  small(out, 0, fitSmall(plain(view.name), view.tick, WIDTH - clock - (clock ? 6 : 0)), 0);
 
   if (view.hasRoom && view.room > -100 && view.room < 100) centerBig(out, 1, degrees(view.room));
   else centerTall(out, 2, "--.-");
+  // Ai lati del numero, sopra - e +. In pausa non si mostra niente.
+  if (view.battery && view.hasBattery) icon(out, 2, 0, BATTERY);
+  if (view.on && view.running && view.reachable) icon(out, 2, WIDTH - 16, view.cooling ? SNOWFLAKE : FLAME);
 
   // Sopra i tasti: quello di sinistra abbassa, quello di destra alza.
   if (view.locked) {
@@ -169,16 +270,16 @@ void drawThermostat(const View &view, Canvas &out) {
     centerTall(out, 5, line + "+");
   }
 
-  const std::string state = view.sending      ? "Invio..."
-                            : view.failed     ? "Non risponde"
-                            : view.pending    ? "Invio tra poco"
-                            : !view.reachable ? "Non collegato"
-                            : !view.on        ? ""
-                            : !view.running   ? "In pausa"
-                            : view.cooling    ? "Raffresca"
-                                              : "Riscalda";
-  const bool room4 = state.size() <= COLUMNS - 5;
-  split(out, 7, state, view.battery && view.hasBattery && room4 ? "BATT" : "");
+  // In fondo l'indirizzo, che lascia il posto a quello che c'e' da sapere del termostato.
+  small(out, 7,
+        view.sending         ? "Invio..."
+        : view.failed        ? "Non risponde"
+        : view.pending       ? "Invio tra poco"
+        : !view.reachable    ? "Non collegato"
+        : view.ip.empty()    ? "Rete assente"
+                             : view.ip.substr(0, 15),
+        0);
+  pageMarks(out, 7, view.page, view.pages);
 }
 
 std::string zigbeeLine(const View &view) {

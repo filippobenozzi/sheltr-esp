@@ -4,8 +4,8 @@
 
 #include "display_layout.h"
 
-// Modalita' termostato del Cerebro Remote: il display mostra il termostato scelto in
-// Configurazione e i tre tasti sotto lo comandano (vedi panel_controls.h). Finche' e' attiva i
+// Modalita' termostato del Cerebro Remote: il display mostra i termostati scelti in
+// Configurazione, uno per pagina, e i tre tasti sotto lo comandano (vedi panel_controls.h). Finche' e' attiva i
 // tasti non fanno scattare gli ingressi. Tenuti premuti tutti e tre per dieci secondi riavviano
 // il gateway, qualunque cosa mostri il display. Dove il display non c'e' le funzioni non fanno nulla.
 namespace panel {

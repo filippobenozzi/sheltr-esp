@@ -834,10 +834,10 @@ std::vector<String> dropBoardLinks(const String &boardId) {
     }
     return false;
   };
-  if (mine(g_config.display.thermostat)) {
-    g_config.display.thermostat = "";
-    g_config.display.showThermostat = false;
-  }
+  std::vector<String> &shown = g_config.display.thermostats;
+  const size_t before = shown.size();
+  shown.erase(std::remove_if(shown.begin(), shown.end(), mine), shown.end());
+  if (shown.empty() && before > 0) g_config.display.showThermostat = false;
   std::vector<String> touched;
   for (Sequence &sequence : g_config.sequences) {
     bool changed = false;
@@ -1176,7 +1176,17 @@ bool applyJson(JsonObjectConst input, String &error) {
   if (input["display"].is<JsonObjectConst>()) {
     JsonObjectConst display = input["display"];
     next.display.showThermostat = toBool(display["showThermostat"], next.display.showThermostat);
-    if (display["thermostat"].is<const char *>()) next.display.thermostat = toText(display["thermostat"], "");
+    std::vector<String> &shown = next.display.thermostats;
+    const auto show = [&shown](const String &id) {
+      if (id.length() && shown.size() < 16 && std::find(shown.begin(), shown.end(), id) == shown.end()) shown.push_back(id);
+    };
+    if (display["thermostats"].is<JsonArrayConst>()) {
+      shown.clear();
+      for (JsonVariantConst id : display["thermostats"].as<JsonArrayConst>()) show(toText(id, ""));
+    } else if (display["thermostat"].is<const char *>()) {  // fino alla 0.9.2 era uno solo
+      shown.clear();
+      show(toText(display["thermostat"], ""));
+    }
   }
 
   if (input["onboard"].is<JsonObjectConst>()) {
@@ -1340,7 +1350,8 @@ void toJson(JsonObject out, bool includeSecrets) {
 
   JsonObject display = out["display"].to<JsonObject>();
   display["showThermostat"] = current.display.showThermostat;
-  display["thermostat"] = current.display.thermostat;
+  JsonArray shown = display["thermostats"].to<JsonArray>();
+  for (const String &id : current.display.thermostats) shown.add(id);
 
   JsonObject onboard = out["onboard"].to<JsonObject>();
   onboard["relay1"] = current.onboard.relays[0];

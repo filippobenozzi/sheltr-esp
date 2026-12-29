@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
   Canvas canvas;
   View view;
   view.hasTime = true;
-  view.date = "24/12/26";
+  view.date = "24/12";
   view.time = "14:05";
   view.ssid = "Casa Benzina";
   view.ip = "192.168.100.123";
@@ -133,6 +133,51 @@ int main(int argc, char **argv) {
     draw(locked, off);
     check("temperatura nascosta: acceso e spento si distinguono", memcmp(&on, &off, sizeof(on)) != 0 && !pageEmpty(off, 5));
   }
+  {
+    // Fiamma, fiocco di neve o niente: cambia solo il riquadro sopra il +.
+    View other = thermostat;
+    Canvas flame = canvas, snow, idle;
+    other.cooling = true;
+    draw(other, snow);
+    save(folder, "6b-raffresca", snow);
+    other.running = false;
+    draw(other, idle);
+    save(folder, "6c-in-pausa", idle);
+    bool blank = true, only = true;
+    for (size_t page = 0; page < PAGES; page++) {
+      for (size_t x = 0; x < WIDTH; x++) {
+        const bool box = (page == 2 || page == 3) && x >= 112;
+        if (box) blank = blank && idle.pages[page][x] == 0;
+        else only = only && idle.pages[page][x] == flame.pages[page][x] && idle.pages[page][x] == snow.pages[page][x];
+      }
+    }
+    check("fiamma e fiocco accanto alla temperatura, in pausa niente", blank && only && memcmp(&flame, &snow, sizeof(flame)) != 0);
+
+    // Le pagine: pallini a destra, l'indirizzo intero a sinistra.
+    other = thermostat;
+    other.pages = 2;
+    Canvas first, second;
+    draw(other, first);
+    save(folder, "6d-pagina-1-di-2", first);
+    other.page = 1;
+    draw(other, second);
+    bool marks = pageEmpty(flame, 7) == false;
+    for (size_t x = 0; x < WIDTH; x++) {
+      if (x < 114) marks = marks && first.pages[7][x] == flame.pages[7][x] && first.pages[7][x] == second.pages[7][x];
+      else marks = marks && flame.pages[7][x] == 0;
+    }
+    check("con una pagina sola nessun indicatore, con due si distinguono", marks && memcmp(&first, &second, sizeof(first)) != 0);
+    other.ip = "192.168.100.123";
+    other.pages = 6;
+    draw(other, first);
+    save(folder, "6e-sei-pagine", first);
+    bool gap = true;
+    for (size_t x = 82; x < 86; x++) gap = gap && first.pages[7][x] == 0;
+    check("l'indirizzo piu' lungo e sei pagine ci stanno", gap);
+    other.pages = 12;
+    draw(other, first);
+    save(folder, "6f-dodici-pagine", first);
+  }
   thermostat.name = "Termostato camera da letto";
   thermostat.room = -8.6f;
   thermostat.pending = true;
@@ -145,6 +190,10 @@ int main(int argc, char **argv) {
   thermostat.room = 17.8f;
   draw(thermostat, canvas);
   save(folder, "8-termostato-spento", canvas);
+  thermostat.tick = 1;
+  draw(thermostat, canvas);
+  save(folder, "8b-nome-lungo", canvas);
+  thermostat.tick = 0;
   thermostat.on = true;
   thermostat.hasRoom = false;
   thermostat.reachable = false;
@@ -200,6 +249,9 @@ int main(int argc, char **argv) {
     wild.room = tick % 3 ? 99.9f : -99.9f;
     wild.setpoint = tick % 2 ? 1e30f : -1e30f;
     wild.hotspot = tick % 2;
+    wild.running = tick % 5;
+    wild.page = tick % 7 ? tick : 4000000000u;
+    wild.pages = tick % 3 ? tick / 4 : 4000000000u;
     if (tick > 20) wild.pairingLeft = 0;
     draw(wild, canvas);
   }

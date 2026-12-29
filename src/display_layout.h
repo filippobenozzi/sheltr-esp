@@ -17,7 +17,7 @@ constexpr size_t COLUMNS = 16;  // caratteri per riga
 
 struct View {
   bool hasTime = false;
-  std::string date;  // "24/12/26"
+  std::string date;  // "24/12"
   std::string time;  // "14:05"
 
   bool hotspot = false;  // configurazione via WiFi: si mostrano rete e password
@@ -52,6 +52,8 @@ struct View {
   bool pending = false;  // regolazione fatta coi tasti, non ancora mandata
   bool sending = false;
   bool failed = false;
+  unsigned page = 0;   // quale termostato, se ce n'e' piu' d'uno
+  unsigned pages = 1;
 
   int countdown = -1;  // riavvio coi tre tasti: secondi che mancano, prende tutto lo schermo
 

@@ -123,7 +123,7 @@ Sezioni che non riguardano schede e rete:
 |---|---|
 | `ui` | `theme`: `light`, `dark`, `auto` |
 | `power` *(Cerebro Remote)* | `battery` (batteria di riserva montata), `notify` (avvisa quando la corrente manca e torna) |
-| `display` *(Cerebro Remote)* | `showThermostat`, `thermostat` (id del canale, es. `board-4-c1`) |
+| `display` *(Cerebro Remote)* | `showThermostat`, `thermostats` (id dei canali, uno per pagina, es. `["board-4-c1"]`) |
 | `onboard` *(Cerebro Remote)* | `relay1`, `relay2` (`off`, `switch`, `thermostat`), `probe` (mostra la sonda), `probeOffset` (correzione, ±10 °C), `differential` (0,1–3 °C) |
 | `update` | `enabled`, `checkIntervalHours`, `server` (portale da cui arrivano i firmware) |
 

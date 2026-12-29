@@ -185,7 +185,7 @@ int main() {
     all.sequences = {sequence("mista", {step("trv-c1", 5), step("b1-c1", 0), step("trv-c1", 0), step("", 3)}),
                      sequence("sola", {step("trv-c1", 5), step("", 3)}), sequence("altra", {step("trv2-c1", 0)})};
     all.display.showThermostat = true;
-    all.display.thermostat = "trv-c1";
+    all.display.thermostats = {"trv-c1", "trv2-c1"};
     const std::vector<String> touched = cfg::dropBoardLinks("trv");
     check(touched.size() == 2 && touched[0] == "mista" && touched[1] == "sola", "sequenze toccate");
     const std::vector<cfg::SequenceStep> &mixed = all.sequences[0].steps;
@@ -193,11 +193,28 @@ int main() {
           "tolte le azioni, restano le attese");
     check(all.sequences.size() == 3 && all.sequences[1].steps.empty(), "chi comandava solo quello resta, vuota");
     check(all.sequences[2].steps.size() == 1, "un id che comincia uguale non c'entra");
-    check(!all.display.showThermostat && !all.display.thermostat.length(), "il display torna alla rete");
-    all.display.thermostat = "trv2-c1";
-    check(cfg::dropBoardLinks("trv").empty() && all.display.thermostat == "trv2-c1", "niente da togliere");
+    check(all.display.showThermostat && all.display.thermostats.size() == 1, "sul display resta l'altro termostato");
+    check(cfg::dropBoardLinks("trv").empty() && all.display.thermostats[0] == "trv2-c1", "niente da togliere");
+    cfg::dropBoardLinks("trv2");
+    check(!all.display.showThermostat && all.display.thermostats.empty(), "tolto anche quello: il display torna alla rete");
     all.sequences.clear();
-    all.display.thermostat = "";
+
+    const auto save = [](const char *json) {  // come da Configurazione
+      JsonDocument doc;
+      String error;
+      check(!deserializeJson(doc, json) && cfg::applyJson(doc.as<JsonObjectConst>(), error), "salvata");
+    };
+    save(R"({"display":{"showThermostat":true,"thermostat":"trv-c1"}})");
+    check(all.display.thermostats.size() == 1 && all.display.thermostats[0] == "trv-c1", "display: la scelta fatta fino alla 0.9.2 resta");
+    save(R"({"display":{"thermostats":["b1-c1","trv-c1","b1-c1",""]}})");
+    check(all.display.showThermostat && all.display.thermostats.size() == 2 && all.display.thermostats[0] == "b1-c1", "display: piu' termostati, senza doppioni");
+    save(R"({"power":{"notify":true}})");
+    check(all.display.thermostats.size() == 2, "display: salvando altro non si tocca");
+    JsonDocument out;
+    cfg::toJson(out.to<JsonObject>(), false);
+    check(out["display"]["thermostats"].size() == 2 && out["display"]["thermostats"][1] == "trv-c1", "display: si rilegge uguale");
+    save(R"({"display":{"showThermostat":false,"thermostats":[]}})");
+    check(!all.display.showThermostat && all.display.thermostats.empty(), "display: nessuno");
   }
 
   // Togliere un modulo: non quelli della rete Zigbee.

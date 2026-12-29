@@ -27,11 +27,13 @@ struct Bench {
   bool on = true;
   float setpoint = 21.0f;
   int orders = 0;
+  int turns = 0;
   Controls::Order last;
 
   void run(uint32_t ms) {
     for (const uint32_t end = now + ms; now != end; now++) {
       controls.update(raw, on, setpoint, now);
+      if (controls.takeTurn()) turns++;
       const Controls::Order order = controls.take();
       if (!order.ready) continue;
       orders++;
@@ -134,9 +136,89 @@ int main() {
     bench.raw.plus = false;
     bench.run(100);
     check("i rimbalzi non contano", !bench.controls.pending());
+  }
+  {
+    Bench bench;
     bench.raw.plus = bench.raw.minus = true;
+    bench.run(5000);
+    bench.raw.plus = bench.raw.minus = false;
+    bench.run(5000);
+    check("- e + insieme: una pagina, la temperatura non cambia", bench.turns == 1 && bench.orders == 0 && !bench.controls.pending());
+  }
+  for (const uint32_t gap : {1u, 40u, 200u, 500u}) {
+    // Nessuno preme due tasti nello stesso istante: quello che arriva prima non deve contare.
+    for (const auto first : {&Controls::Raw::minus, &Controls::Raw::plus}) {
+      Bench bench;
+      const auto second = first == &Controls::Raw::minus ? &Controls::Raw::plus : &Controls::Raw::minus;
+      bench.raw.*first = true;
+      bench.run(gap);
+      bench.raw.*second = true;
+      bench.run(300);
+      bench.raw.*first = false;
+      bench.run(gap);
+      bench.raw.*second = false;
+      bench.run(5000);
+      check(("due tasti a " + std::to_string(gap) + " ms: solo la pagina").c_str(), bench.turns == 1 && bench.orders == 0);
+    }
+  }
+  {
+    Bench bench;
+    bench.tap(&Controls::Raw::plus);
+    bench.tap(&Controls::Raw::plus);
+    bench.raw.plus = true;
+    bench.run(60);
+    bench.raw.minus = true;
+    bench.run(200);
+    check("una regolazione gia' in attesa resta quella", bench.turns == 1 && bench.controls.pending() && bench.controls.pendingSetpoint() == 22.0f);
+    bench.controls.sendNow();
+    bench.run(5000);
+    check("e cambiando pagina parte subito, una volta", bench.orders == 1 && bench.setpoint == 22.0f);
+    bench.raw = Controls::Raw();
+    bench.run(100);
+    bench.tap(&Controls::Raw::plus);
+    bench.run(100);
+    bench.raw.plus = bench.raw.minus = true;
+    bench.run(100);
+    check("un tocco di prima non si annulla", bench.turns == 2 && bench.controls.pendingSetpoint() == 22.5f && bench.controls.pending());
+  }
+  {
+    Bench bench;
+    bench.raw.minus = bench.raw.plus = true;
+    bench.run(200);
+    bench.raw.plus = false;
+    bench.run(200);
+    for (int i = 0; i < 3; i++) bench.tap(&Controls::Raw::plus, 150);
+    check("tenendone uno, ogni tocco dell'altro passa una pagina", bench.turns == 4 && !bench.controls.pending());
+    bench.raw.minus = false;
+    bench.run(200);
+    bench.tap(&Controls::Raw::minus);
+    check("lasciati, tornano a regolare", bench.turns == 4 && bench.controls.pendingSetpoint() == 20.5f);
+  }
+  {
+    Bench bench;
+    bench.raw.plus = true;
     bench.run(2000);
-    check("- e + insieme non fanno niente", !bench.controls.pending());
+    bench.raw.minus = true;
+    bench.run(2000);
+    check("scorrendo con + il - non cambia pagina", bench.turns == 0 && bench.controls.pending());
+  }
+  {
+    Bench bench;
+    bench.raw.locked = true;
+    bench.tap(&Controls::Raw::plus, 3000);
+    bench.tap(&Controls::Raw::minus);
+    const bool still = !bench.controls.pending();
+    bench.raw.plus = bench.raw.minus = true;
+    bench.run(200);
+    check("temperatura nascosta: non si regola, ma le pagine si cambiano", still && bench.turns == 1 && bench.orders == 0);
+  }
+  {
+    Bench bench;
+    bench.raw.power = true;
+    bench.run(100);
+    bench.raw.plus = bench.raw.minus = true;
+    bench.run(100);
+    check("con quello centrale premuto (riavvio) la pagina resta", bench.turns == 0);
   }
   {
     Bench bench;

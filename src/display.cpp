@@ -85,7 +85,7 @@ View currentView() {
     struct tm local;
     localtime_r(&now, &local);
     char text[12];
-    strftime(text, sizeof(text), "%d/%m/%y", &local);
+    strftime(text, sizeof(text), "%d/%m", &local);
     view.date = text;
     strftime(text, sizeof(text), "%H:%M", &local);
     view.time = text;
