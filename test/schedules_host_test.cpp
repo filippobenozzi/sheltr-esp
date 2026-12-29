@@ -32,7 +32,7 @@ const devices::ThermostatState *devices::thermostatState(const String &id) {
 devices::CommandResult devices::commandLight(const String &, const String &) { return {}; }
 devices::CommandResult devices::commandShutter(const String &, const String &) { return {}; }
 devices::CommandResult devices::commandThermostat(const String &id, bool, float setpoint, const String &mode,
-                                                  int8_t power) {
+                                                  int8_t power, bool) {
   g_commands++;
   CommandResult result;
   result.ok = g_answers && !(g_heatingOnly && mode == "summer");
@@ -193,13 +193,32 @@ int main() {
   at(5, 8, 1);
   check("solo caldo: la fascia vale in inverno", isOnAt(22) && wall().mode == "winter");
 
+  g_heatingOnly = false;
+
+  // Stagione e temperatura fisse: in ogni fascia quelle, fuori fascia fermo.
+  setup({band("12:00", "13:00", 18)});
+  g_config.boards[0].fixedSetpoint = 21.5f;
+  at(5, 12, 1);
+  check("temperatura fissa: vale nella fascia", isOnAt(21.5f) && wall().mode == "winter");
+  at(5, 13, 1);
+  check("temperatura fissa: fuori fascia antigelo", isOnAt(5) && wall().mode == "winter");
+  g_config.boards[0].fixedMode = "summer";
+  g_config.boards[0].fixedSetpoint = 0;
+  at(6, 12, 1);
+  check("sempre estate: la fascia raffresca", isOnAt(18) && wall().mode == "summer");
+  at(6, 13, 1);
+  check("sempre estate: fuori fascia non raffresca", isOnAt(30) && wall().mode == "summer");
+  g_commands = 0;
+  at(6, 14, 0);
+  check("fuori fascia: un comando solo", g_commands == 0);
+
   // Stato mai letto: si comanda comunque.
   g_states.clear();
   setup({band("10:00", "11:00", 21)});
-  at(5, 9, 0);
+  at(7, 9, 0);
   g_states.clear();
   g_states["t-c1"];
-  at(5, 10, 1);
+  at(7, 10, 1);
   check("stato sconosciuto a inizio fascia: si accende", isOnAt(21));
 
   printf("%d verifiche, %d errori\n", g_checks, g_errors);

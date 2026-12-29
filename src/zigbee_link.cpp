@@ -562,6 +562,8 @@ SheltrBus::Result transact(const uint8_t *raw, bool waitResponse) {
   return result;
 }
 
+bool isListed(const String &ieee) { return ieee.length() && find(ieee) != nullptr; }
+
 bool isProbe(const String &ieee) {
   if (!ieee.length()) return false;
   const Device *device = find(ieee);
@@ -786,6 +788,7 @@ size_t deviceCount() { return 0; }
 String lastJoined() { return String(); }
 bool handles(uint8_t) { return false; }
 SheltrBus::Result transact(const uint8_t *, bool) { return SheltrBus::Result(); }
+bool isListed(const String &) { return false; }
 bool isProbe(const String &) { return false; }
 bool isHeatingOnly(const String &) { return false; }
 bool pair(uint16_t, String &error) { return unavailable(error); }

@@ -119,6 +119,20 @@ int main(int argc, char **argv) {
   bool drawn = true;
   for (size_t page : {0, 1, 2, 3, 4, 5, 6, 7}) drawn = drawn && !pageEmpty(canvas, page);
   check("termostato: temperatura, setpoint e stato", drawn);
+  {
+    // Temperatura nascosta: niente setpoint ne' - e +, solo acceso o spento.
+    View locked = thermostat;
+    locked.locked = true;
+    Canvas on, off, other;
+    draw(locked, on);
+    save(folder, "termostato-nascosto", on);
+    locked.setpoint = 28;
+    draw(locked, other);
+    check("temperatura nascosta: il setpoint non si vede", memcmp(&on, &other, sizeof(on)) == 0 && memcmp(&on, &canvas, sizeof(on)) != 0);
+    locked.on = false;
+    draw(locked, off);
+    check("temperatura nascosta: acceso e spento si distinguono", memcmp(&on, &off, sizeof(on)) != 0 && !pageEmpty(off, 5));
+  }
   thermostat.name = "Termostato camera da letto";
   thermostat.room = -8.6f;
   thermostat.pending = true;

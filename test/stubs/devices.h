@@ -17,6 +17,6 @@ bool timeSynced();
 const ThermostatState *thermostatState(const String &id);
 CommandResult commandLight(const String &id, const String &action);
 CommandResult commandShutter(const String &id, const String &action);
-CommandResult commandThermostat(const String &id, bool hasSetpoint, float setpoint, const String &mode, int8_t power);
+CommandResult commandThermostat(const String &id, bool hasSetpoint, float setpoint, const String &mode, int8_t power, bool scheduled = false);
 
 }  // namespace devices

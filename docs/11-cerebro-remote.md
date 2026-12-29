@@ -30,8 +30,8 @@ pio run -d boards/cerebro-remote -e cerebro-remote-c6 -t upload
 pio run -d boards/zigbee-coordinator -t upload
 ```
 
-Il gateway poi si aggiorna da solo da *Sistema → Aggiornamento firmware*. Il coordinatore no: si aggiorna
-dalla sua USB.
+Il gateway poi si aggiorna dal portale: da *Sistema → Aggiornamento firmware* o, a distanza, dalla sua pagina nel
+portale. Il coordinatore no: si aggiorna dalla sua USB.
 
 Sulla console USB di U1 (115200 baud) si leggono versione, ID del dispositivo e indirizzo dell'interfaccia.
 
@@ -55,7 +55,7 @@ quando il dispositivo è senza rete. Si cambia in *Sistema → Rete*.
 
 ### Modalità termostato
 
-In *Configurazione → Display e tasti* scegli **Termostato** e quale comandare, fra quelli sul bus e quelli Zigbee. Da
+In *Configurazione → Display e tasti* scegli **Termostato** e quale comandare, fra quelli sul bus, quelli Zigbee e i relè a bordo. Da
 quel momento i tre tasti servono a lui:
 
 | Tasto | Cosa fa |
@@ -200,6 +200,34 @@ Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il 
 
 *Sistema → Rete Zigbee → Rifai la rete* scollega tutto e ricomincia da capo.
 
+## Relè e sonda a bordo
+
+*Configurazione → Relè e sonda*. Ciascuno dei due relè può essere:
+
+| Uso | Nel controllo |
+|---|---|
+| **Non usato** | non compare e resta aperto |
+| **On / off** | una tile con ON e OFF, come una luce |
+| **Termostato** | un termostato che chiude il relè con la temperatura della **sonda a bordo** |
+
+**Mostra la sonda fra i dispositivi** aggiunge anche la sola temperatura, senza comandi. Gli ingressi si mostrano dalla loro
+sezione. Tutto compare nelle stanze, fra i preferiti, nei profili orari, nelle sequenze, in Home Assistant e **nel portale**,
+con nome e stanza a scelta in *Schede*. Per il bus e per il portale sono schede agli indirizzi 251 (relè 1), 252 (relè 2) e
+253 (sonda); se uno è già di una scheda vera, si prende il primo libero sotto.
+
+Come regola il termostato:
+
+- d'inverno chiude il relè quando la temperatura scende sotto quella scelta del **differenziale** (0,3 °C di fabbrica) e lo
+  apre quando la raggiunge; d'estate al contrario;
+- fra una commutazione automatica e l'altra passa almeno **un minuto**; un comando vale subito;
+- se la **sonda non risponde** il relè si apre e resta aperto finché non torna;
+- temperatura scelta, stagione e acceso/spento restano dopo un riavvio. Un relè **on / off** invece riparte **spento**.
+
+Se la sonda è dentro il quadro legge più caldo della stanza: in *Avanzate* c'è la **correzione** in gradi.
+
+> I relè comandano carichi veri: controlla che portata e collegamento siano adatti, e che la caldaia abbia le sue
+> protezioni. Il gateway non sostituisce un termostato di sicurezza.
+
 ## Pin (U1, ESP32-C6-Zero)
 
 | Funzione | GPIO |
@@ -214,8 +242,8 @@ Un modello fuori tabella resta «Non riconosciuto», ma l'interfaccia mostra il 
 | Relè 1 / 2 | 19 / 18 |
 
 I due ingressi e i tasti sono gli ingressi digitali 1–5 e si assegnano come su Cerebro Lite (i tasti, finché il display
-non è in modalità termostato). Sul pannello, da sinistra, i tasti sono 3, 2 e 1. I relè sulla
-scheda per ora restano spenti: nessuna funzione li usa.
+non è in modalità termostato). Sul pannello, da sinistra, i tasti sono 3, 2 e 1. I relè si usano da
+[Relè e sonda](#relè-e-sonda-a-bordo).
 
 Sul PCB attuale RX del transceiver, sonda Dallas e I2C hanno le resistenze o l'uscita a **5 V**, mentre i pin
 del C6 reggono 3,3 V: funziona, ma va corretto nella prossima revisione (alimentazione a 3,3 V o

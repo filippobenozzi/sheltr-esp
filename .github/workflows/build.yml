@@ -1,5 +1,8 @@
 name: Build firmware
 
+# Prove, pagina di flash e release: servono ai gateway fino alla 0.7.1, che cercano gli
+# aggiornamenti qui. Dalla 0.8.0 li cercano sul portale: vedi scripts/publish.sh.
+
 on:
   push:
     branches: [main]
@@ -23,22 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Compila ed esegue
-        run: |
-          FLAGS="-std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
-          Z=boards/zigbee-coordinator/src
-          g++ $FLAGS -I src test/link_codec_host_test.cpp src/link_codec.cpp src/link_stream.cpp -o /tmp/link &
-          g++ $FLAGS -I src test/smtp_session_host_test.cpp src/smtp_session.cpp -o /tmp/smtp &
-          g++ $FLAGS -I src test/display_host_test.cpp src/display_layout.cpp -o /tmp/display &
-          g++ $FLAGS -I src test/panel_host_test.cpp -o /tmp/panel &
-          g++ $FLAGS -I $Z test/zigbee_coordinator_host_test.cpp $Z/zcl.cpp $Z/device.cpp $Z/tuya.cpp $Z/coordinator.cpp -o /tmp/zigbee &
-          # Da una copia: cosi' gli #include trovano le controfigure in test/stubs.
-          mkdir -p /tmp/orari && cp src/schedules.* /tmp/orari
-          g++ $FLAGS -I /tmp/orari -I test/stubs test/schedules_host_test.cpp /tmp/orari/schedules.cpp -o /tmp/schedules &
-          mkdir -p /tmp/conf && cp src/settings.* src/json_utils.h src/board_pins.h /tmp/conf
-          git clone -q --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson.git /tmp/ArduinoJson
-          g++ $FLAGS -DCEREBRO_REMOTE -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -I /tmp/conf -I test/stubs/esp32 -I /tmp/ArduinoJson/src test/settings_host_test.cpp /tmp/conf/settings.cpp -o /tmp/settings &
-          wait
-          for test in link smtp display panel zigbee schedules settings; do timeout 60 /tmp/$test; done
+        run: scripts/test.sh
 
   build:
     name: Compila firmware (T-ETH-Lite-ESP32S3)
@@ -80,13 +68,6 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Versione: ${VERSION} (release ${TAG})"
-
-      - name: Marca il binario con il tag della release
-        run: |
-          # Il dispositivo confronta questo tag con l'ultima release su GitHub
-          # per sapere se c'è un aggiornamento.
-          sed -i "s|SHELTR_FW_RELEASE='\"dev\"'|SHELTR_FW_RELEASE='\"${{ steps.version.outputs.tag }}\"'|" platformio.ini
-          grep SHELTR_FW_RELEASE platformio.ini
 
       - name: Compila
         run: pio run -e t-eth-lite-esp32s3
@@ -130,11 +111,6 @@ jobs:
 
       - name: Installa PlatformIO
         run: pip install --upgrade platformio
-
-      - name: Marca il binario con il tag della release
-        run: |
-          sed -i "s|SHELTR_FW_RELEASE='\"dev\"'|SHELTR_FW_RELEASE='\"${{ needs.build.outputs.tag }}\"'|" boards/cerebro-remote/platformio.ini
-          grep SHELTR_FW_RELEASE boards/cerebro-remote/platformio.ini
 
       - name: Compila
         run: |
@@ -235,7 +211,7 @@ jobs:
           {
             git log -1 --pretty=format:'%s%n%n%b'
             printf '\n\n'
-            printf 'I file `-merged.bin` sono immagini complete da scrivere a `0x0` (da seriale o dal browser); i `-firmware.bin` servono all aggiornamento da Sistema -> Aggiornamento firmware, che li scarica da solo.\n\n'
+            printf 'I file `-merged.bin` sono immagini complete da scrivere a `0x0` (da seriale o dal browser); i `-firmware.bin` servono all aggiornamento da Sistema -> Aggiornamento firmware. Dalla 0.8.0 i gateway si aggiornano dal portale Smart Domo Cerebro, non da qui.\n\n'
             printf -- '- `sheltr-esp-*`: Cerebro Lite (LilyGO T-ETH-Lite ESP32S3)\n'
             printf -- '- `cerebro-remote-c6-*`: Cerebro Remote, gateway (U1)\n'
             printf -- '- `cerebro-remote-zigbee-*`: Cerebro Remote, coordinatore Zigbee (U6): si aggiorna dalla sua USB\n'

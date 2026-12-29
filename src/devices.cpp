@@ -22,6 +22,16 @@ uint32_t g_revision = 1;
 uint32_t g_lastPollAt = 0;
 uint32_t g_nextPollAt = 0;
 
+// Impostazioni fisse da consegnare a un termostato.
+struct Delivery {
+  String boardId;
+  uint8_t attempts;
+  uint32_t at;
+};
+constexpr uint8_t DELIVERY_ATTEMPTS = 5;
+constexpr uint32_t DELIVERY_RETRY_MS = 30000;
+std::vector<Delivery> g_deliveries;
+
 void touch() { g_revision++; }
 
 void markActivity(const String &entityId) {
@@ -75,7 +85,8 @@ void applyPollToEntities(uint8_t address, const protocol::Poll &poll) {
         float nextSetpoint = state.setpoint;
         if (poll.setpoint > 0) {
           nextSetpoint = poll.setpoint;
-          if (board.zigbee.length()) nextSetpoint += constrain(poll.spare, 0, 9) / 10.0f;
+          const uint8_t tenths = poll.spare & 0x0F;  // nel bit 4, per i rele' a bordo, la stagione
+          if (board.zigbee.length() || board.onboard.length()) nextSetpoint += min<uint8_t>(tenths, 9) / 10.0f;
         }
         if (state.isActive != nextActive || fabsf(state.setpoint - nextSetpoint) > 0.01f) {
           markActivity(id);
@@ -88,6 +99,7 @@ void applyPollToEntities(uint8_t address, const protocol::Poll &poll) {
         } else {
           state.isOn = 0;
         }
+        if (board.onboard.length()) state.mode = poll.spare & 0x10 ? "summer" : "winter";
         state.isActive = nextActive;
         state.updatedAt = now;
       }
@@ -296,7 +308,52 @@ void pollAll() {
   g_lastPollAt = millis();
 }
 
+// Un tentativo a giro: ogni comando tiene occupato il bus.
+void deliverFixed() {
+  const uint32_t now = millis();
+  for (size_t i = 0; i < g_deliveries.size(); i++) {
+    if (static_cast<int32_t>(now - g_deliveries[i].at) < 0) continue;
+    Delivery delivery = g_deliveries[i];
+    g_deliveries.erase(g_deliveries.begin() + i);
+    const cfg::Board *board = cfg::findBoard(delivery.boardId);
+    if (board == nullptr || board->channels.empty() || (!board->fixedMode.length() && board->fixedSetpoint <= 0.0f)) return;
+    const CommandResult result = commandThermostat(cfg::entityId(board->id, board->channels[0].channel),
+                                                   board->fixedSetpoint > 0.0f, board->fixedSetpoint, board->fixedMode, -1);
+    if (!result.ok && ++delivery.attempts < DELIVERY_ATTEMPTS) {
+      delivery.at = millis() + DELIVERY_RETRY_MS;
+      g_deliveries.push_back(delivery);
+    }
+    return;
+  }
+}
+
+void sendFixed(const String &boardId) {
+  for (Delivery &delivery : g_deliveries) {
+    if (delivery.boardId != boardId) continue;
+    delivery.attempts = 0;
+    delivery.at = millis();
+    return;
+  }
+  g_deliveries.push_back({boardId, 0, millis()});
+}
+
+FixedSnapshot::FixedSnapshot() {
+  for (const cfg::Board &board : cfg::config().boards) before_.push_back({board.id, board.fixedMode, board.fixedSetpoint});
+}
+
+void FixedSnapshot::sendChanged() const {
+  for (const cfg::Board &board : cfg::config().boards) {
+    if (!board.fixedMode.length() && board.fixedSetpoint <= 0.0f) continue;
+    bool same = false;
+    for (const Choice &old : before_) {
+      same = same || (old.id == board.id && old.mode == board.fixedMode && old.setpoint == board.fixedSetpoint);
+    }
+    if (!same) sendFixed(board.id);
+  }
+}
+
 void loop() {
+  deliverFixed();
   const uint16_t interval = cfg::config().bus.pollIntervalSec;
   if (interval == 0) return;
   const uint32_t now = millis();
@@ -350,6 +407,8 @@ bool boardOnline(uint8_t address) {
   const BoardState *state = boardState(address);
   return state != nullptr && state->online;
 }
+
+bool isProbe(const cfg::Board &board) { return board.onboard == "probe" || zigbee::isProbe(board.zigbee); }
 
 bool anyBoardOnline() {
   for (const auto &pair : g_boards) {
@@ -512,16 +571,32 @@ CommandResult commandShutter(const String &entityId, const String &action) {
 }
 
 CommandResult commandThermostat(const String &entityId, bool hasSetpoint, float setpoint,
-                                const String &mode, int8_t power) {
+                                const String &requestedMode, int8_t power, bool scheduled) {
   CommandResult result;
   Entity entity;
   if (!resolveEntity(entityId, "thermostat", entity, result.error)) return result;
-  if (!hasSetpoint && !mode.length() && power < 0) {
+  if (!hasSetpoint && !requestedMode.length() && power < 0) {
     result.error = F("Specifica almeno uno tra setpoint, mode, power");
+    return result;
+  }
+  const cfg::Board *board = cfg::findBoard(entity.boardId);
+  if (board != nullptr && isProbe(*board)) {
+    result.error = F("È una sonda: misura soltanto");
     return result;
   }
 
   ThermostatState &state = g_thermostats[entityId];
+  String mode = requestedMode;
+  if (board != nullptr && !scheduled) {
+    // Anche la stagione sbagliata si corregge col primo comando. Chi scalda soltanto l'estate
+    // la rifiuterebbe.
+    const bool possible = board->fixedMode.length() && !(board->fixedMode == "summer" && zigbee::isHeatingOnly(board->zigbee));
+    if (possible && (mode.length() || state.mode != board->fixedMode)) mode = board->fixedMode;
+    if (board->fixedSetpoint > 0.0f && (hasSetpoint || power == 1)) {
+      hasSetpoint = true;
+      setpoint = board->fixedSetpoint;
+    }
+  }
   float nextSetpoint = state.setpoint;
   if (hasSetpoint) {
     nextSetpoint = constrain(roundf(setpoint * 2.0f) / 2.0f, 5.0f, 30.0f);
@@ -720,7 +795,8 @@ void statusJson(JsonObject out, bool refresh, const std::vector<uint8_t> *refres
           item = thermostats.add<JsonObject>();
         }
         channelStateJson(entity, item);
-        if (zigbee::isProbe(board.zigbee)) item["readOnly"] = true;
+        if (isProbe(board)) item["readOnly"] = true;
+        cfg::fixedJson(board, item);
         if (zigbee::isHeatingOnly(board.zigbee)) item["heatingOnly"] = true;
         JsonObject profile = item["profile"].to<JsonObject>();
         profile["enabled"] = channel.profile.enabled;
@@ -737,6 +813,7 @@ void statusJson(JsonObject out, bool refresh, const std::vector<uint8_t> *refres
     item["address"] = board.address;
     item["kind"] = board.kind;
     if (board.zigbee.length()) item["zigbee"] = board.zigbee;
+    if (board.onboard.length()) item["onboard"] = board.onboard;
     item["online"] = boardOnline(board.address);
     const BoardState *state = boardState(board.address);
     if (state != nullptr && state->hasPoll) {

@@ -86,8 +86,28 @@ uint32_t lastPollAt();
 CommandResult commandLight(const String &entityId, const String &action);
 CommandResult commandDimmer(const String &entityId, const String &action, int level);
 CommandResult commandShutter(const String &entityId, const String &action);
+// Con stagione o temperatura fissa valgono quelle, qualunque cosa si chieda. Un profilo orario
+// (`scheduled`) ne ha gia' tenuto conto: fuori fascia deve poter scendere all'antigelo.
 CommandResult commandThermostat(const String &entityId, bool hasSetpoint, float setpoint,
-                                const String &mode, int8_t power);
+                                const String &mode, int8_t power, bool scheduled = false);
+// Stagione o temperatura fissa appena scelte: si mandano al termostato appena possibile.
+void sendFixed(const String &boardId);
+
+// Stagioni e temperature fisse com'erano prima di cambiare la configurazione (dalla pagina o dal
+// portale): sendChanged() manda ai termostati quelle appena scelte.
+class FixedSnapshot {
+ public:
+  FixedSnapshot();
+  void sendChanged() const;
+
+ private:
+  struct Choice {
+    String id;
+    String mode;
+    float setpoint;
+  };
+  std::vector<Choice> before_;
+};
 
 // Inoltra un frame grezzo sul bus (bridge Smart Domo Cerebro / API avanzata).
 CommandResult sendRawFrame(const uint8_t *frame);
@@ -105,6 +125,8 @@ const ThermostatState *thermostatState(const String &entityId);
 const BoardState *boardState(uint8_t address);
 bool boardOnline(uint8_t address);
 bool anyBoardOnline();
+// La scheda misura soltanto (sonda a bordo o Zigbee): niente comandi.
+bool isProbe(const cfg::Board &board);
 
 // Revisione dello stato: incrementata a ogni cambiamento (usata da MQTT).
 uint32_t stateRevision();

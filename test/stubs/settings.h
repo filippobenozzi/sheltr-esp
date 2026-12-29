@@ -27,6 +27,9 @@ struct Board {
   String id;
   String kind;
   String zigbee;
+  String onboard;
+  String fixedMode;
+  float fixedSetpoint = 0.0f;
   uint8_t address = 0;
   std::vector<Channel> channels;
 };

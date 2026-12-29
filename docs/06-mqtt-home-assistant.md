@@ -48,6 +48,7 @@ Per tipo di scheda:
 | `dimmer` | `light.*` con luminosità | on/off e livello 0–9 mappato su 0–255 |
 | `shutter` | `cover.*` | su / giù / stop (stato assunto) |
 | `thermostat` | `climate.*` | setpoint 5–30 °C passo 0,5, inverno = heat, estate = cool (assente nei termostati Zigbee solo riscaldamento), temperatura ambiente e stato del relè |
+| sonda (a bordo o Zigbee) | `sensor.*` | temperatura; un termostato con la stagione fissa ha solo quella modalità |
 | ogni scheda | `button.*` Polling | forza una lettura `0x40` |
 | ogni sequenza | `button.*` con il nome della scena | esegue la sequenza (`<base>/sequence/<id>/set` ← `RUN`) |
 | gateway | `button.*` Polling tutte le schede, Riavvia gateway | manutenzione |

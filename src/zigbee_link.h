@@ -31,6 +31,8 @@ bool handles(uint8_t address);
 // Esegue un frame AlgoDomo su un dispositivo Zigbee.
 SheltrBus::Result transact(const uint8_t *raw, bool waitResponse);
 
+// Il coordinatore l'ha elencato: solo allora si sa che cos'e'.
+bool isListed(const String &ieee);
 // Il dispositivo misura soltanto (sonda): niente comandi di setpoint.
 bool isProbe(const String &ieee);
 // Termostato senza il freddo: la stagione non si sceglie.

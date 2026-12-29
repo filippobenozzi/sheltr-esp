@@ -4,38 +4,47 @@
 #include <Update.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <mbedtls/md.h>
+
+#include <memory>
 
 #include "json_utils.h"
+#include "mqtt_bridge.h"
 #include "net_manager.h"
 #include "settings.h"
+#include "version.h"
 
-#ifndef SHELTR_FW_RELEASE
-#define SHELTR_FW_RELEASE "dev"
-#endif
 
 namespace updater {
 
 namespace {
 
 constexpr const char *ASSET_NAME = SHELTR_FW_ASSET;
+constexpr const char *DEFAULT_SERVER = "smartdomocerebro.it";
+constexpr const char *PATH = "/api/public/firmware/";
 
 // Stato della macchina di aggiornamento, letto dall'interfaccia.
 enum class State : uint8_t { Idle, Checking, Available, Downloading, Done, Failed };
 
-State g_state = State::Idle;
+volatile State g_state = State::Idle;
 String g_error;
-String g_latestTag;
-String g_latestName;
+String g_latestVersion;
 String g_latestNotes;
-String g_latestUrl;
+String g_latestSha256;
 String g_publishedAt;
 size_t g_latestSize = 0;
-uint32_t g_downloaded = 0;
+volatile uint32_t g_downloaded = 0;
 uint32_t g_lastCheckAt = 0;
 bool g_checkedOnce = false;
 uint32_t g_nextCheckAt = 0;
 uint32_t g_restartAt = 0;
 TaskHandle_t g_task = nullptr;
+
+// Aggiornamento chiesto dal portale: gli si racconta come va.
+bool g_requested = false;
+bool g_following = false;
+State g_toldState = State::Idle;
+uint8_t g_toldProgress = 0;
 
 const char *stateName(State state) {
   switch (state) {
@@ -48,83 +57,94 @@ const char *stateName(State state) {
   }
 }
 
-String releasesUrl() {
-  String repo = cfg::config().update.repo;
-  repo.trim();
-  while (repo.startsWith("/")) repo.remove(0, 1);
-  while (repo.endsWith("/")) repo.remove(repo.length() - 1);
-  if (!repo.length()) repo = "filippobenozzi/sheltr-esp";
-  return String("https://api.github.com/repos/") + repo + "/releases/latest";
+uint8_t progress() { return g_latestSize ? static_cast<uint8_t>((g_downloaded * 100ULL) / g_latestSize) : 0; }
+
+// "smartdomocerebro.it" -> "https://smartdomocerebro.it/api/public/firmware/<scheda>". Con
+// "http://" davanti si usa quello (portale di prova sulla rete locale).
+String firmwareUrl() {
+  String server = cfg::config().update.server;
+  server.trim();
+  while (server.endsWith("/")) server.remove(server.length() - 1);
+  if (!server.length()) server = DEFAULT_SERVER;
+  if (server.indexOf("://") < 0) server = String("https://") + server;
+  return server + PATH + ASSET_NAME;
 }
 
-void applySecureDefaults(WiFiClientSecure &client) {
+std::unique_ptr<WiFiClient> newClient(const String &url) {
+  if (url.startsWith("http://")) return std::unique_ptr<WiFiClient>(new WiFiClient());
   // Nessuna verifica del certificato: senza NTP l'orologio può non essere ancora
-  // sincronizzato e la validazione fallirebbe. Il binario resta comunque protetto
-  // dal controllo di integrità che l'ESP fa in scrittura (magic byte e checksum).
-  client.setInsecure();
-  client.setTimeout(15000);
+  // sincronizzato e la validazione fallirebbe.
+  std::unique_ptr<WiFiClientSecure> client(new WiFiClientSecure());
+  client->setInsecure();
+  client->setTimeout(15000);
+  return std::unique_ptr<WiFiClient>(client.release());
 }
 
-// Scarica il binario e lo scrive nella partizione OTA.
-void installTask(void *) {
-  WiFiClientSecure client;
-  applySecureDefaults(client);
-
-  HTTPClient http;
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // GitHub redirige sul CDN
-  http.setConnectTimeout(15000);
+void prepare(HTTPClient &http) {
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setConnectTimeout(12000);
   http.setTimeout(20000);
   http.setReuse(false);
+}
 
-  if (!http.begin(client, g_latestUrl)) {
-    g_error = F("Connessione a GitHub non riuscita");
-    g_state = State::Failed;
-    g_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
+// Impronta del file mentre arriva, con l'API che c'e' in entrambe le versioni di mbedTLS.
+class Sha256 {
+ public:
+  Sha256() {
+    mbedtls_md_init(&context_);
+    ready_ = mbedtls_md_setup(&context_, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0) == 0 &&
+             mbedtls_md_starts(&context_) == 0;
   }
+  ~Sha256() { mbedtls_md_free(&context_); }
+  void add(const uint8_t *data, size_t length) { ready_ = ready_ && mbedtls_md_update(&context_, data, length) == 0; }
+  String hex() {
+    uint8_t digest[32];
+    if (!ready_ || mbedtls_md_finish(&context_, digest) != 0) return String();
+    char text[65];
+    for (size_t i = 0; i < sizeof(digest); i++) snprintf(text + i * 2, 3, "%02x", digest[i]);
+    return String(text);
+  }
+
+ private:
+  mbedtls_md_context_t context_;
+  bool ready_ = false;
+};
+
+// Scarica il firmware nella partizione OTA. Ritorna l'errore, vuoto se e' andato tutto bene.
+String download() {
+  const String url = firmwareUrl();
+  std::unique_ptr<WiFiClient> client = newClient(url);
+  HTTPClient http;
+  prepare(http);
+  if (!http.begin(*client, url)) return F("Connessione al portale non riuscita");
 
   const int code = http.GET();
   if (code != HTTP_CODE_OK) {
-    g_error = String(F("Download non riuscito (HTTP ")) + code + ")";
-    g_state = State::Failed;
     http.end();
-    g_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
+    return String(F("Download non riuscito (HTTP ")) + code + ")";
   }
-
   const int contentLength = http.getSize();
-  if (contentLength <= 0) {
-    g_error = F("GitHub non ha dichiarato la dimensione del file");
-    g_state = State::Failed;
+  if (contentLength <= 0 || static_cast<size_t>(contentLength) != g_latestSize) {
     http.end();
-    g_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
+    return F("Il portale ha mandato un file di dimensione diversa: riprova fra poco");
   }
-  g_latestSize = static_cast<size_t>(contentLength);
-
   if (!Update.begin(contentLength)) {
-    g_error = String(F("Spazio OTA insufficiente: ")) + Update.errorString();
-    g_state = State::Failed;
     http.end();
-    g_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
+    return String(F("Spazio OTA insufficiente: ")) + Update.errorString();
   }
 
   WiFiClient *stream = http.getStreamPtr();
+  Sha256 sha;
   uint8_t buffer[1024];
   uint32_t written = 0;
   uint32_t idleSince = millis();
-
+  String error;
   while (written < static_cast<uint32_t>(contentLength)) {
     const size_t available = stream->available();
     if (available == 0) {
       if (!http.connected()) break;
       if (millis() - idleSince > 20000) {
-        g_error = F("Download interrotto: nessun dato da GitHub");
+        error = F("Download interrotto: nessun dato dal portale");
         break;
       }
       delay(10);
@@ -133,38 +153,93 @@ void installTask(void *) {
     idleSince = millis();
     const size_t chunk = stream->readBytes(buffer, min(available, sizeof(buffer)));
     if (chunk == 0) continue;
+    sha.add(buffer, chunk);
     if (Update.write(buffer, chunk) != chunk) {
-      g_error = String(F("Scrittura firmware fallita: ")) + Update.errorString();
+      error = String(F("Scrittura firmware fallita: ")) + Update.errorString();
       break;
     }
     written += chunk;
     g_downloaded = written;
   }
-
   http.end();
 
-  if (g_error.length() || written != static_cast<uint32_t>(contentLength)) {
-    if (!g_error.length()) g_error = F("Download incompleto");
+  if (!error.length() && written != static_cast<uint32_t>(contentLength)) error = F("Download incompleto");
+  if (!error.length() && sha.hex() != g_latestSha256) error = F("Il file scaricato è rovinato: riprova");
+  if (error.length()) {
     Update.abort();
-    g_state = State::Failed;
-    g_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
+    return error;
   }
+  if (!Update.end(true)) return String(F("Firmware non valido: ")) + Update.errorString();
+  return String();
+}
 
-  if (!Update.end(true)) {
-    g_error = String(F("Firmware non valido: ")) + Update.errorString();
+void installTask(void *) {
+  g_error = download();
+  if (g_error.length()) {
     g_state = State::Failed;
-    g_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
+  } else {
+    log_i("Aggiornamento dal portale completato (%s), riavvio", g_latestVersion.c_str());
+    // Il tempo di dirlo al portale e all'interfaccia.
+    g_restartAt = millis() + 4000;
+    g_state = State::Done;
   }
-
-  log_i("Aggiornamento da GitHub completato (%s), riavvio", g_latestTag.c_str());
-  g_state = State::Done;
-  g_restartAt = millis() + 1500;
   g_task = nullptr;
   vTaskDelete(nullptr);
+}
+
+bool fail(String &error, const String &text) {
+  error = text;
+  g_error = text;
+  g_state = State::Failed;
+  return false;
+}
+
+void tellPortal(const char *state) {
+  JsonDocument doc;
+  doc["type"] = "update";
+  doc["state"] = state;
+  doc["installed"] = SHELTR_FW_VERSION;
+  if (g_latestVersion.length()) doc["version"] = g_latestVersion;
+  doc["progress"] = progress();
+  if (g_error.length()) doc["error"] = g_error;
+  String payload;
+  serializeJson(doc, payload);
+  mqtt::publishEvent(payload);
+}
+
+// Richiesta dal portale: un passo a giro di loop, il download va per conto suo.
+void follow() {
+  if (g_requested && !busy()) {
+    g_requested = false;
+    g_following = true;
+    g_toldProgress = 0;
+    String error;
+    if (!check(error)) {
+      g_following = false;
+      tellPortal("failed");
+      return;
+    }
+    if (g_state != State::Available) {
+      g_following = false;
+      tellPortal("current");  // gia' l'ultima
+      return;
+    }
+    g_toldState = State::Available;
+    if (!startInstall(error)) {
+      g_following = false;
+      tellPortal("failed");
+      return;
+    }
+  }
+  if (!g_following) return;
+  const State state = g_state;
+  const uint8_t percent = progress();
+  const bool moved = state == State::Downloading && percent >= g_toldProgress + 10;
+  if (state == g_toldState && !moved) return;
+  g_toldState = state;
+  g_toldProgress = percent;
+  tellPortal(stateName(state));
+  if (state == State::Done || state == State::Failed) g_following = false;
 }
 
 }  // namespace
@@ -174,10 +249,8 @@ void begin() {
   g_nextCheckAt = millis() + 45000;
 }
 
-String installedRelease() { return String(SHELTR_FW_RELEASE); }
-
 bool busy() {
-  return g_state == State::Checking || g_state == State::Downloading || g_task != nullptr;
+  return g_state == State::Checking || g_state == State::Downloading || g_state == State::Done || g_task != nullptr;
 }
 
 bool check(String &error) {
@@ -185,108 +258,41 @@ bool check(String &error) {
     error = F("Aggiornamento già in corso");
     return false;
   }
-  if (!net::online()) {
-    error = F("Nessuna connessione di rete");
-    g_state = State::Failed;
-    g_error = error;
-    return false;
-  }
+  if (!net::online()) return fail(error, F("Il gateway non ha una rete sua (WiFi o cavo): si aggiorna via USB"));
 
   g_state = State::Checking;
   g_error = "";
 
-  WiFiClientSecure client;
-  applySecureDefaults(client);
-
+  const String url = firmwareUrl() + "/info";
+  std::unique_ptr<WiFiClient> client = newClient(url);
   HTTPClient http;
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  http.setConnectTimeout(12000);
-  http.setTimeout(12000);
-  http.setReuse(false);
-
-  if (!http.begin(client, releasesUrl())) {
-    error = F("Connessione a GitHub non riuscita");
-    g_error = error;
-    g_state = State::Failed;
-    return false;
-  }
-  http.addHeader("Accept", "application/vnd.github+json");
-
+  prepare(http);
+  if (!http.begin(*client, url)) return fail(error, F("Connessione al portale non riuscita"));
   const int code = http.GET();
+  const String body = code == HTTP_CODE_OK ? http.getString() : String();
+  http.end();
+  if (code == HTTP_CODE_NOT_FOUND) return fail(error, F("Il portale non ha un firmware per questa scheda"));
   if (code != HTTP_CODE_OK) {
-    error = code > 0 ? String(F("GitHub ha risposto ")) + code
-                     : String(F("GitHub non raggiungibile (rete o TLS)"));
-    http.end();
-    g_error = error;
-    g_state = State::Failed;
-    return false;
+    return fail(error, code > 0 ? String(F("Il portale ha risposto ")) + code : String(F("Portale non raggiungibile (rete o TLS)")));
   }
-
-  // Filtro: della risposta interessano solo tag, nome, note e l'asset del firmware.
-  JsonDocument filter(&SpiRamAllocator::instance());
-  filter["tag_name"] = true;
-  filter["name"] = true;
-  filter["body"] = true;
-  filter["published_at"] = true;
-  filter["html_url"] = true;
-  JsonObject asset = filter["assets"].add<JsonObject>();
-  asset["name"] = true;
-  asset["browser_download_url"] = true;
-  asset["size"] = true;
 
   JsonDocument doc(&SpiRamAllocator::instance());
-  const DeserializationError parseError =
-      deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
-  http.end();
+  if (deserializeJson(doc, body)) return fail(error, F("Risposta del portale non leggibile"));
+  const String version = doc["version"] | "";
+  const String sha256 = doc["sha256"] | "";
+  const size_t size = doc["size"] | 0;
+  if (!version.length() || sha256.length() != 64 || size == 0) return fail(error, F("Risposta del portale non leggibile"));
 
-  if (parseError) {
-    error = String(F("Risposta di GitHub non leggibile: ")) + parseError.c_str();
-    g_error = error;
-    g_state = State::Failed;
-    return false;
-  }
-
-  const String tag = doc["tag_name"] | "";
-  if (!tag.length()) {
-    error = F("Nessuna release pubblicata sul repository");
-    g_error = error;
-    g_state = State::Failed;
-    return false;
-  }
-
-  String assetUrl;
-  size_t assetSize = 0;
-  for (JsonObjectConst item : doc["assets"].as<JsonArrayConst>()) {
-    const String name = item["name"] | "";
-    if (name != ASSET_NAME) continue;
-    assetUrl = item["browser_download_url"] | "";
-    assetSize = item["size"] | 0;
-    break;
-  }
-
-  g_latestTag = tag;
-  g_latestName = doc["name"] | tag;
-  g_latestUrl = assetUrl;
-  g_latestSize = assetSize;
-  g_publishedAt = doc["published_at"] | "";
-  String notes = doc["body"] | "";
-  notes.replace("\r", "");
-  if (notes.length() > 240) notes = notes.substring(0, 240) + "…";
-  g_latestNotes = notes;
+  g_latestVersion = version;
+  g_latestSha256 = sha256;
+  g_latestSize = size;
+  g_downloaded = 0;
+  g_publishedAt = doc["publishedAt"] | "";
+  g_latestNotes = String(doc["notes"] | "").substring(0, 240);
   g_lastCheckAt = millis();
   g_checkedOnce = true;
-
-  if (!assetUrl.length()) {
-    error = String(F("La release ")) + tag + F(" non contiene ") + ASSET_NAME;
-    g_error = error;
-    g_state = State::Failed;
-    return false;
-  }
-
-  const bool available = tag != installedRelease();
-  g_state = available ? State::Available : State::Idle;
-  log_i("Controllo aggiornamenti: installata %s, disponibile %s", installedRelease().c_str(),
-        tag.c_str());
+  g_state = version::newer(version.c_str(), SHELTR_FW_VERSION) ? State::Available : State::Idle;
+  log_i("Controllo aggiornamenti: installata %s, disponibile %s", SHELTR_FW_VERSION, version.c_str());
   return true;
 }
 
@@ -295,7 +301,7 @@ bool startInstall(String &error) {
     error = F("Aggiornamento già in corso");
     return false;
   }
-  if (!g_latestUrl.length()) {
+  if (!g_latestSha256.length()) {
     error = F("Esegui prima il controllo aggiornamenti");
     return false;
   }
@@ -310,25 +316,25 @@ bool startInstall(String &error) {
 
   // Task dedicato: il download dura decine di secondi e il web server deve
   // continuare a rispondere per mostrare l'avanzamento.
-  if (xTaskCreatePinnedToCore(installTask, "sheltr-ota", 12288, nullptr, 1, &g_task,
+  if (xTaskCreatePinnedToCore(installTask, "cerebro-ota", 12288, nullptr, 1, &g_task,
                               portNUM_PROCESSORS - 1) != pdPASS) {
     g_task = nullptr;
-    g_state = State::Failed;
-    error = F("Impossibile avviare il download");
-    g_error = error;
-    return false;
+    return fail(error, F("Impossibile avviare il download"));
   }
   return true;
 }
 
+void requestUpdate() { g_requested = true; }
+
 void loop() {
+  follow();
   if (g_restartAt != 0 && static_cast<int32_t>(millis() - g_restartAt) > 0) {
     ESP.restart();
   }
 
   const cfg::UpdateCfg &settings = cfg::config().update;
   if (!settings.enabled || settings.checkIntervalHours == 0) return;
-  if (busy() || g_state == State::Downloading || g_state == State::Done) return;
+  if (busy()) return;
   if (static_cast<int32_t>(millis() - g_nextCheckAt) < 0) return;
   if (!net::online()) {
     g_nextCheckAt = millis() + 60000;  // riprova quando la rete torna
@@ -342,22 +348,22 @@ void loop() {
 
 void statusJson(JsonObject out) {
   const cfg::UpdateCfg &settings = cfg::config().update;
+  const State state = g_state;
   out["enabled"] = settings.enabled;
-  out["repo"] = settings.repo;
+  out["server"] = settings.server;
   out["checkIntervalHours"] = settings.checkIntervalHours;
-  out["installedRelease"] = installedRelease();
   out["installedVersion"] = SHELTR_FW_VERSION;
-  out["state"] = stateName(g_state);
+  out["state"] = stateName(state);
   out["checked"] = g_checkedOnce;
   out["lastCheckAgoMs"] = g_lastCheckAt ? millis() - g_lastCheckAt : 0;
-  out["available"] = g_state == State::Available;
-  out["latestRelease"] = g_latestTag;
-  out["latestName"] = g_latestName;
+  out["available"] = state == State::Available;
+  out["latestRelease"] = g_latestVersion;
+  out["latestName"] = g_latestVersion.length() ? String("Cerebro ") + g_latestVersion : String();
   out["notes"] = g_latestNotes;
   out["publishedAt"] = g_publishedAt;
   out["size"] = static_cast<uint32_t>(g_latestSize);
-  out["downloaded"] = g_downloaded;
-  out["progress"] = g_latestSize ? static_cast<uint8_t>((g_downloaded * 100ULL) / g_latestSize) : 0;
+  out["downloaded"] = static_cast<uint32_t>(g_downloaded);
+  out["progress"] = progress();
   out["error"] = g_error;
   out["restarting"] = g_restartAt != 0;
 }

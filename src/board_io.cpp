@@ -9,6 +9,8 @@
 #include <esp_rom_sys.h>
 #include <limits.h>
 
+#include "settings.h"
+
 namespace board_io {
 
 namespace {
@@ -130,7 +132,7 @@ void probeTask(void *) {
 }  // namespace
 
 void begin() {
-  // I rele' non hanno ancora una funzione: restano spenti, senza scatti all'accensione.
+  // Spenti e senza scatti all'accensione: chi li usa (onboard) li muove dopo.
   for (int pin : {PIN_RELAY1, PIN_RELAY2}) {
     gpio_set_level(static_cast<gpio_num_t>(pin), 0);  // il livello prima della direzione
     pinMode(pin, OUTPUT);
@@ -168,8 +170,13 @@ bool onBattery() { return g_battery; }
 bool temperature(float &celsius) {
   const int tenths = g_tenths;
   if (tenths == INT_MIN) return false;
-  celsius = tenths / 10.0f;
+  celsius = tenths / 10.0f + cfg::config().onboard.probeOffset;
   return true;
+}
+
+void setRelay(int index, bool closed) {
+  if (index != 0 && index != 1) return;
+  digitalWrite(index == 0 ? PIN_RELAY1 : PIN_RELAY2, closed ? HIGH : LOW);
 }
 
 void statusJson(JsonObject out) {
@@ -188,6 +195,7 @@ void begin() {}
 void loop() {}
 bool onBattery() { return false; }
 bool temperature(float &) { return false; }
+void setRelay(int, bool) {}
 void statusJson(JsonObject) {}
 }  // namespace board_io
 

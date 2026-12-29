@@ -1,5 +1,6 @@
 #include "bus.h"
 
+#include "onboard.h"
 #include "zigbee_link.h"
 
 SheltrBus Bus;
@@ -156,9 +157,10 @@ bool SheltrBus::sendLink(const char *frame, size_t length) {
 }
 
 SheltrBus::Result SheltrBus::transact(const uint8_t *raw, bool waitResponse, Validator validator) {
-  // Gli indirizzi dei dispositivi Zigbee non sono sul bus.
-  if (zigbee::handles(raw[1])) {
-    Result result = zigbee::transact(raw, waitResponse);
+  // Rele' e sonda a bordo e dispositivi Zigbee hanno un indirizzo, ma non sono sul bus.
+  const bool aboard = onboard::handles(raw[1]);
+  if (aboard || zigbee::handles(raw[1])) {
+    Result result = aboard ? onboard::transact(raw, waitResponse) : zigbee::transact(raw, waitResponse);
     if (result.ok && result.hasFrame && validator != nullptr && !validator(result.frame)) {
       result.ok = false;
       result.error = String(F("Risposta protocollo inattesa: ")) + result.responseHex;

@@ -17,6 +17,7 @@
 #include "mqtt_bridge.h"
 #include "mailer.h"
 #include "net_manager.h"
+#include "onboard.h"
 #include "panel.h"
 #include "power.h"
 #include "rtc.h"
@@ -518,6 +519,7 @@ void handlePutConfig() {
   if (!readBody(body)) return;
 
   const Fingerprint before = fingerprint();
+  const devices::FixedSnapshot fixedBefore;
 
   String error;
   if (!zigbee::checkBoards(body.as<JsonObjectConst>(), error) ||
@@ -526,6 +528,8 @@ void handlePutConfig() {
     return;
   }
   zigbee::configChanged();
+  onboard::configChanged();
+  fixedBefore.sendChanged();
   if (!cfg::save()) {
     sendError(500, F("Salvataggio configurazione fallito"));
     return;
@@ -776,7 +780,7 @@ void handleInputAssign() {
   sendJson(200, doc);
 }
 
-// Aggiornamento dalle release GitHub: controllo, avvio installazione e stato.
+// Aggiornamento dal portale: controllo, avvio installazione e stato.
 void handleUpdateCheck() {
   if (!requireSystem()) return;
   String error;
@@ -953,7 +957,6 @@ void handleMeta() {
   doc["id"] = cfg::config().device.id;
   doc["name"] = cfg::config().device.name;
   doc["firmware"] = SHELTR_FW_VERSION;
-  doc["release"] = updater::installedRelease();
   doc["product"] = SHELTR_PRODUCT_NAME;
   doc["board"] = SHELTR_BOARD_NAME;
   doc["firmwareAsset"] = SHELTR_FW_ASSET;
@@ -973,12 +976,16 @@ void handleMeta() {
   features["zigbee"] = static_cast<bool>(SHELTR_HAS_ZIGBEE);
   features["display"] = static_cast<bool>(SHELTR_HAS_DISPLAY);
   features["power"] = power::available();
+  features["relays"] = static_cast<bool>(SHELTR_HAS_RELAYS);
   // Collegamenti sullo stampato: niente pin da mostrare, e il DR154 sta sul bus delle schede.
   features["fixedPins"] = static_cast<bool>(SHELTR_FIXED_PINS);
   features["moduleOnBus"] = static_cast<bool>(SHELTR_USR_ON_BUS);
 
   doc["theme"] = cfg::config().ui.theme;
   if (power::available()) power::statusJson(doc["power"].to<JsonObject>());
+#if SHELTR_HAS_RELAYS
+  board_io::statusJson(doc["hardware"].to<JsonObject>());  // la sonda, per chi la sta impostando
+#endif
 
   // Riepilogo rete per l'intestazione: la pagina Sistema è protetta da password,
   // ma l'indicatore di connessione deve restare visibile.
@@ -1133,7 +1140,7 @@ void handleOtaUpload() {
     }
     if (updater::busy()) {
       g_otaError = true;
-      g_otaMessage = F("Aggiornamento da GitHub in corso");
+      g_otaMessage = F("Aggiornamento dal portale in corso");
       return;
     }
     log_i("OTA: avvio aggiornamento (%s)", upload.filename.c_str());

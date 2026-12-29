@@ -457,6 +457,37 @@
       </div>
     </section>
 
+    <section class="panel hidden" id="panel-onboard">
+      <h2>Relè e sonda</h2>
+      <div class="field">
+        <label id="label-relay1">Relè 1</label>
+        <div class="seg" id="cfg-relay1" role="group" aria-labelledby="label-relay1">
+          <button data-value="off">Non usato</button>
+          <button data-value="switch">On / off</button>
+          <button data-value="thermostat">Termostato</button>
+        </div>
+      </div>
+      <div class="field">
+        <label id="label-relay2">Relè 2</label>
+        <div class="seg" id="cfg-relay2" role="group" aria-labelledby="label-relay2">
+          <button data-value="off">Non usato</button>
+          <button data-value="switch">On / off</button>
+          <button data-value="thermostat">Termostato</button>
+        </div>
+      </div>
+      <p class="muted" id="onboard-thermostat-hint" style="margin:0 0 0.75rem">Il termostato chiude il relè con la temperatura della sonda. Se la sonda non risponde il relè resta aperto.</p>
+      <div class="status-row"><span class="chip"><span class="dot" id="probe-dot"></span><span id="probe-state">…</span></span></div>
+      <div class="switch"><input id="cfg-probe" type="checkbox" /><label for="cfg-probe">Mostra la sonda fra i dispositivi</label></div>
+      <details>
+        <summary>Avanzate</summary>
+        <div class="fields">
+          <div class="field"><label for="cfg-probe-offset">Correzione della sonda (°C)</label><input id="cfg-probe-offset" type="number" min="-10" max="10" step="0.1" /></div>
+          <div class="field"><label for="cfg-differential">Differenziale (°C)</label><input id="cfg-differential" type="number" min="0.1" max="3" step="0.1" /></div>
+        </div>
+        <p class="muted" style="margin:0">Differenziale: di quanto la temperatura deve scostarsi da quella scelta prima che il relè si riaccenda.</p>
+      </details>
+    </section>
+
     <section class="panel hidden" id="panel-zigbee">
       <h2>Dispositivi Zigbee</h2>
       <div class="cloud-card">
@@ -1040,8 +1071,16 @@
   // (firmware più vecchio) si mostra tutto, come prima.
   function hasFeature(name) {
     const features = (state.meta && state.meta.features) || null;
-    if (!features) return name !== "zigbee";
+    if (!features) return name !== "zigbee" && name !== "relays";
     return Boolean(features[name]);
+  }
+
+  // La sonda a bordo, com'è adesso.
+  function renderProbe() {
+    const hardware = (state.meta && state.meta.hardware) || {};
+    const valid = typeof hardware.temperature === "number";
+    $("probe-dot").className = "dot " + (valid ? "on" : "off");
+    $("probe-state").textContent = valid ? "Sonda: " + hardware.temperature.toFixed(1).replace(".", ",") + " °C" : "Sonda non collegata";
   }
 
   function renderFeatures() {
@@ -1053,6 +1092,8 @@
     show("panel-zigbee-system", hasFeature("zigbee"));
     show("panel-power", Boolean(meta.power));
     show("panel-display", hasFeature("display"));
+    show("panel-onboard", hasFeature("relays"));
+    renderProbe();
     show("panel-inputs-pins", !fixed);
     show("rtc-setup", !fixed);
     show("usr-pins", !hasFeature("moduleOnBus"));
@@ -1288,7 +1329,8 @@
     temp.appendChild(el("small", null, " °C"));
     tile.appendChild(temp);
 
-    if (!item.heatingOnly) {  // chi non ha il freddo non ha stagioni da scegliere
+    // Chi non ha il freddo non ha stagioni da scegliere, chi ce l'ha fissa nemmeno.
+    if (!item.heatingOnly && !item.fixedMode) {
       const modes = el("div", "row2");
       for (const [label, mode] of [["INVERNO", "winter"], ["ESTATE", "summer"]]) {
         const button = el("button", "btn-sel small" + (item.mode === mode ? " active" : ""), label);
@@ -1298,6 +1340,8 @@
       }
       tile.appendChild(modes);
     }
+
+    if (item.hideSetpoint) return tile;  // temperatura nascosta (Configurazione → Schede)
 
     tile.classList.add("tile-wide");
     // Il setpoint in attesa di invio ha la precedenza sul valore letto dal bus:
@@ -1396,7 +1440,8 @@
       renderSection(body, "Luci", room.lights || [], false);
       renderSection(body, "Dimmer", room.dimmers || [], false);
       renderSection(body, "Tapparelle", room.shutters || [], false);
-      renderSection(body, "Termostati", room.thermostats || [], false);
+      renderSection(body, "Termostati", (room.thermostats || []).filter((item) => !item.readOnly), false);
+      renderSection(body, "Sonde", (room.thermostats || []).filter((item) => item.readOnly), false);
       renderSection(body, "Sequenze", room.sequences || [], false);
       renderSection(body, "Ingressi", room.inputs || [], false);
       return;
@@ -1433,7 +1478,10 @@
       if ((room.lights || []).length) parts.push(room.lights.length + " luci");
       if ((room.dimmers || []).length) parts.push(room.dimmers.length + " dimmer");
       if ((room.shutters || []).length) parts.push(room.shutters.length + " tapparelle");
-      if ((room.thermostats || []).length) parts.push(room.thermostats.length + " termostati");
+      const probes = (room.thermostats || []).filter((item) => item.readOnly).length;
+      const thermostats = (room.thermostats || []).length - probes;
+      if (thermostats) parts.push(thermostats + " termostati");
+      if (probes) parts.push(probes + (probes === 1 ? " sonda" : " sonde"));
       if ((room.sequences || []).length) parts.push(room.sequences.length + " sequenze");
       if ((room.inputs || []).length) parts.push(room.inputs.length + " ingressi");
       card.appendChild(el("small", null, parts.join(" · ")));
@@ -1503,10 +1551,13 @@
       if (kind === "thermostat") {
         fields.appendChild(timeField("Dalle", entry.from || "00:00", (value) => { entry.from = value; }));
         fields.appendChild(timeField("Alle", entry.to || "23:59", (value) => { entry.to = value; }));
-        fields.appendChild(numberField("Setpoint °C", entry.setpoint ?? 21, 5, 30, (value) => { entry.setpoint = value; }, 0.5));
+        // Stagione e temperatura fisse valgono per ogni fascia: non si scelgono qui.
+        if (!target.board.fixedSetpoint) {
+          fields.appendChild(numberField("Setpoint °C", entry.setpoint ?? 21, 5, 30, (value) => { entry.setpoint = value; }, 0.5));
+        }
         if (isHeatingOnly(target.board.id + "-c" + target.channel.channel)) {
           entry.mode = "winter";
-        } else {
+        } else if (!target.board.fixedMode) {
           fields.appendChild(selectField("Stagione", [["Inverno", "winter"], ["Estate", "summer"]],
             entry.mode || "winter", (value) => { entry.mode = value; }));
         }
@@ -1898,7 +1949,9 @@
       const box = el("div", "board");
       const head = el("div", "board-head");
       head.appendChild(el("strong", null, board.name || board.id));
-      if (board.zigbee) {
+      if (board.onboard) {
+        head.appendChild(el("span", "chip", ONBOARD_NAMES[board.onboard] + (board.onboard === "probe" ? "" : " · " + (board.kind === "thermostat" ? "termostato" : "on / off")) + " · indirizzo " + board.address));
+      } else if (board.zigbee) {
         head.appendChild(el("span", "chip", "Zigbee · " + (isProbeBoard(board) ? "Sonda" : BOARD_KINDS[board.kind] || board.kind) + " · indirizzo " + board.address));
       } else {
         const remove = el("button", "small danger", "Elimina");
@@ -1907,10 +1960,11 @@
       }
       box.appendChild(head);
 
-      // Nome, indirizzo e rimozione di un dispositivo Zigbee stanno nel suo pannello.
+      // Nome, indirizzo e rimozione di un dispositivo Zigbee stanno nel suo pannello; relè e
+      // sonda a bordo si tolgono da "Relè e sonda".
       const fields = el("div", "fields");
-      if (!board.zigbee) {
-      fields.appendChild(textField("Nome", board.name, (value) => { board.name = value; }));
+      if (!board.zigbee) fields.appendChild(textField("Nome", board.name, (value) => { board.name = value; }));
+      if (!board.zigbee && !board.onboard) {
       fields.appendChild(selectField("Tipo",
         [["Luci", "light"], ["Tapparelle", "shutter"], ["Dimmer", "dimmer"], ["Termostato", "thermostat"]],
         board.kind, (value) => {
@@ -1932,6 +1986,7 @@
         }));
       }
       }
+      if (board.kind === "thermostat" && !isProbeBoard(board)) addThermostatFields(fields, board);
       box.appendChild(fields);
 
       const table = document.createElement("table");
@@ -1984,6 +2039,27 @@
     renderDisplayChoice();
   }
 
+  const ONBOARD_NAMES = { relay1: "Relè 1", relay2: "Relè 2", probe: "Sonda a bordo" };
+
+  // Cosa si vede e si sceglie nel riquadro di un termostato: stagione e temperatura.
+  function addThermostatFields(fields, board) {
+    if (!isHeatingOnly(board.id + "-c" + ((board.channels || [])[0] || {}).channel)) {
+      fields.appendChild(selectField("Inverno / estate",
+        [["A scelta", ""], ["Sempre inverno", "winter"], ["Sempre estate", "summer"]],
+        board.fixedMode || "", (value) => { board.fixedMode = value || null; }));
+    }
+    fields.appendChild(selectField("Temperatura e frecce", [["Visibili", "show"], ["Nascoste", "hide"]],
+      board.hideSetpoint ? "hide" : "show", (value) => {
+        board.hideSetpoint = value === "hide";
+        if (!board.hideSetpoint) board.fixedSetpoint = null;
+        renderBoards();
+      }));
+    if (!board.hideSetpoint) return;
+    fields.appendChild(selectField("Temperatura fissa",
+      [["Nessuna", ""]].concat(Array.from({ length: 51 }, (_, i) => 5 + i / 2).map((value) => [value.toFixed(1).replace(".", ",") + " °C", String(value)])),
+      board.fixedSetpoint ? String(board.fixedSetpoint) : "", (value) => { board.fixedSetpoint = value ? Number(value) : null; }));
+  }
+
   // I termostati fra cui scegliere quello del display (le sonde non si comandano).
   function renderDisplayChoice() {
     const select = $("cfg-display-thermostat");
@@ -2013,6 +2089,7 @@
   }
 
   function isProbeBoard(board) {
+    if (board.onboard === "probe") return true;
     const device = board.zigbee && zigbeeDevice(board.zigbee);
     return Boolean(device && device.kind === "probe");
   }
@@ -2067,6 +2144,12 @@
     const display = config.display || {};
     setSeg("cfg-display-mode", display.showThermostat ? "thermostat" : "info");
     $("cfg-display-thermostat").innerHTML = "";
+    const onboard = config.onboard || {};
+    setSeg("cfg-relay1", onboard.relay1 || "off");
+    setSeg("cfg-relay2", onboard.relay2 || "off");
+    $("cfg-probe").checked = Boolean(onboard.probe);
+    $("cfg-probe-offset").value = onboard.probeOffset || 0;
+    $("cfg-differential").value = onboard.differential || 0.3;
 
     // sezione Sistema
     $("cfg-bus-tx").value = config.bus.tx;
@@ -2132,6 +2215,7 @@
     $("static-fields").classList.toggle("hidden", $("cfg-dhcp").checked);
     $("rtc-fields").classList.toggle("hidden", !$("cfg-rtc-enabled").checked);
     $("row-power-notify").classList.toggle("hidden", !$("cfg-power-battery").checked);
+    $("onboard-thermostat-hint").classList.toggle("hidden", segValue("cfg-relay1") !== "thermostat" && segValue("cfg-relay2") !== "thermostat");
     for (const field of document.querySelectorAll(".auth-field")) field.classList.toggle("hidden", !$("cfg-auth-enabled").checked);
     $("cfg-mdns").textContent = "http://" + ($("cfg-hostname").value || "cerebro") + ".local";
     const config = state.config || {};
@@ -2235,14 +2319,12 @@
     });
   }
 
-  // Aggiornamento dalle release GitHub: stato, controllo e installazione.
+  // Aggiornamento dal portale: stato, controllo e installazione.
   function renderUpdate(update) {
     if (!update) return;
     state.update = update;
 
-    const installed = update.installedVersion +
-      (update.installedRelease && update.installedRelease !== "dev" ? " · " + update.installedRelease : " · build locale");
-    $("update-installed").textContent = installed;
+    $("update-installed").textContent = update.installedVersion;
 
     const detail = $("update-detail");
     const installButton = $("btn-update-install");
@@ -2284,7 +2366,7 @@
       detail.textContent = "Controllo non riuscito: " + update.error;
     } else if (update.checked) {
       detail.textContent = "Nessun aggiornamento disponibile" +
-        (update.latestRelease ? " (ultima release: " + update.latestRelease + ")" : "");
+        (update.latestRelease ? " (ultima versione: " + update.latestRelease + ")" : "");
     } else if (!update.enabled) {
       detail.textContent = "Controllo automatico disattivato: premi «Controlla aggiornamenti».";
     } else {
@@ -2394,6 +2476,13 @@
       display: {
         showThermostat: segValue("cfg-display-mode") === "thermostat",
         thermostat: $("cfg-display-thermostat").value || (config.display && config.display.thermostat) || "",
+      },
+      onboard: {
+        relay1: segValue("cfg-relay1") || "off",
+        relay2: segValue("cfg-relay2") || "off",
+        probe: $("cfg-probe").checked,
+        probeOffset: number("cfg-probe-offset"),
+        differential: number("cfg-differential") || 0.3,
       },
       mqtt: withPassword({
         enabled: $("cfg-mqtt-enabled").checked,
@@ -3238,6 +3327,8 @@
     bindSeg("cfg-theme", saveTheme);
     bindSeg("cfg-cloud-transport", updateCloudForm);
     bindSeg("cfg-display-mode", renderDisplayChoice);
+    bindSeg("cfg-relay1", updateDependent);
+    bindSeg("cfg-relay2", updateDependent);
     $("panel-cloud").addEventListener("input", updateCloudForm);
     $("cfg-cloud-host").addEventListener("keydown", (event) => { if (event.key === "Enter") connectCloud(); });
     $("btn-cloud-connect").addEventListener("click", connectCloud);
@@ -3388,7 +3479,7 @@
 
     $("btn-update-check").addEventListener("click", async () => {
       $("btn-update-check").disabled = true;
-      $("update-detail").textContent = "Controllo in corso su GitHub…";
+      $("update-detail").textContent = "Controllo in corso sul portale…";
       try {
         const data = await api("/api/system/update/check", { method: "POST" });
         renderUpdate(data.update);

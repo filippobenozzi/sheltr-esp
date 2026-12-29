@@ -45,6 +45,7 @@ struct View {
   bool hasRoom = false;
   float room = 0;  // temperatura misurata
   float setpoint = 21;
+  bool locked = false;  // la temperatura scelta non si mostra e non si cambia
   bool on = true;
   bool running = false;  // sta scaldando (o raffrescando)
   bool cooling = false;

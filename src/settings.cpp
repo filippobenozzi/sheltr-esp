@@ -215,6 +215,115 @@ void profileToJson(const Profile &profile, const String &kind, JsonObject out) {
   }
 }
 
+bool isProbe(const Board &board) { return board.onboard == "probe"; }
+
+// Come si presenta un termostato: stagione fissa, temperatura nascosta, temperatura fissa.
+void parseFixed(JsonObjectConst item, Board &board) {
+  board.fixedMode = "";
+  board.hideSetpoint = false;
+  board.fixedSetpoint = 0.0f;
+  if (board.kind != "thermostat" || isProbe(board)) return;
+  const String mode = toText(item["fixedMode"], "");
+  if (mode == "winter" || mode == "summer") board.fixedMode = mode;
+  board.hideSetpoint = toBool(item["hideSetpoint"], false);
+  const float fixed = toFloat(item["fixedSetpoint"], 0.0f);
+  if (board.hideSetpoint && fixed > 0.0f) board.fixedSetpoint = constrain(roundf(fixed * 2.0f) / 2.0f, 5.0f, 30.0f);
+}
+
+void fixedToJson(const Board &board, JsonObject item) {
+  if (board.kind != "thermostat" || isProbe(board)) return;
+  if (board.fixedMode.length()) item["fixedMode"] = board.fixedMode;
+  else item["fixedMode"] = nullptr;
+  item["hideSetpoint"] = board.hideSetpoint;
+  if (board.fixedSetpoint > 0.0f) item["fixedSetpoint"] = board.fixedSetpoint;
+  else item["fixedSetpoint"] = nullptr;
+}
+
+String relayMode(const String &value) {
+  return value == "switch" || value == "thermostat" ? value : String("off");
+}
+
+// Indirizzo libero per una scheda a bordo: in fondo, lontano dal bus e dai dispositivi Zigbee
+// (dal 200 in su).
+uint8_t onboardAddress(const std::vector<Board> &boards, uint8_t preferred) {
+  auto taken = [&boards](uint8_t address) {
+    for (const Board &board : boards) {
+      if (board.address == address) return true;
+    }
+    return false;
+  };
+  if (!taken(preferred)) return preferred;
+  for (uint8_t address = 250; address > 0; address--) {
+    if (!taken(address)) return address;
+  }
+  return preferred;
+}
+
+// Rele' e sonda in uso hanno una scheda, gli altri no. Nome, stanza e programmi restano quelli
+// scelti; cambiando funzione a un rele' i programmi si azzerano, perche' sono di un altro tipo.
+void syncOnboard(Config &target) {
+  struct Item {
+    const char *key;
+    const char *kind;
+    const char *name;
+    uint8_t address;
+  };
+  std::vector<Item> wanted;
+#if SHELTR_HAS_RELAYS
+  const char *const keys[RELAY_COUNT] = {"relay1", "relay2"};
+  const char *const names[RELAY_COUNT] = {"Relè 1", "Relè 2"};
+  for (size_t i = 0; i < RELAY_COUNT; i++) {
+    if (target.onboard.relays[i] == "off") continue;
+    wanted.push_back({keys[i], target.onboard.relays[i] == "switch" ? "light" : "thermostat", names[i], static_cast<uint8_t>(251 + i)});
+  }
+  if (target.onboard.probe) wanted.push_back({"probe", "thermostat", "Sonda", 253});
+#endif
+  std::vector<Board> &boards = target.boards;
+  for (size_t i = boards.size(); i-- > 0;) {
+    if (!boards[i].onboard.length()) continue;
+    bool keep = false;
+    for (const Item &item : wanted) keep = keep || boards[i].onboard == item.key;
+    for (size_t j = 0; j < i; j++) keep = keep && boards[j].onboard != boards[i].onboard;
+    if (!keep) boards.erase(boards.begin() + i);
+  }
+  for (const Item &item : wanted) {
+    size_t at = 0;
+    while (at < boards.size() && boards[at].onboard != item.key) at++;
+    if (at == boards.size()) {
+      if (boards.size() >= MAX_BOARDS) break;
+      Board created;
+      created.id = newUuid();
+      created.name = item.name;
+      created.kind = item.kind;
+      created.onboard = item.key;
+      created.address = onboardAddress(boards, item.address);
+      boards.push_back(created);
+    }
+    Board &board = boards[at];
+    if (board.kind != item.kind) {
+      board.kind = item.kind;
+      for (Channel &channel : board.channels) channel.profile = Profile();
+      parseFixed(JsonObjectConst(), board);
+    }
+    // Una scheda vera aggiunta allo stesso indirizzo ha la precedenza.
+    for (size_t i = 0; i < boards.size(); i++) {
+      if (i == at || boards[i].address != board.address) continue;
+      board.address = onboardAddress(boards, item.address);
+      break;
+    }
+    board.zigbee = "";
+    board.channelStart = 1;
+    board.channelEnd = 1;
+    if (board.channels.empty()) {
+      Channel channel;
+      channel.name = board.name;
+      board.channels.push_back(channel);
+    }
+    board.channels.resize(1);
+    board.channels[0].channel = 1;
+  }
+}
+
 // Un modulo; `index` serve ai valori predefiniti di quelli incompleti.
 Board parseBoard(JsonObjectConst item, size_t index) {
   Board board;
@@ -235,6 +344,9 @@ Board parseBoard(JsonObjectConst item, size_t index) {
   board.channelEnd = constrain(toInt(item["channelEnd"], maxChannels), board.channelStart,
                                maxChannels);
   board.zigbee = toText(item["zigbee"], "");
+  board.onboard = toText(item["onboard"], "");
+  if (board.onboard != "relay1" && board.onboard != "relay2" && board.onboard != "probe") board.onboard = "";
+  parseFixed(item, board);
 
   std::map<uint8_t, JsonObjectConst> saved;
   JsonArrayConst channels = item["channels"].as<JsonArrayConst>();
@@ -478,6 +590,13 @@ Board *findBoardByZigbee(const String &ieee) {
   return nullptr;
 }
 
+Board *findBoardOnboard(const String &key) {
+  for (Board &board : g_config.boards) {
+    if (key.length() && board.onboard == key) return &board;
+  }
+  return nullptr;
+}
+
 bool isZigbeeAddress(uint8_t address) {
   const Board *board = findBoardByAddress(address);
   return board != nullptr && board->zigbee.length() > 0;
@@ -584,6 +703,8 @@ void profileJson(const Profile &profile, const String &kind, JsonObject out) {
 
 void sequenceJson(const Sequence &sequence, JsonObject out) { sequenceToJson(sequence, out); }
 
+void fixedJson(const Board &board, JsonObject out) { fixedToJson(board, out); }
+
 namespace {
 
 template <typename T>
@@ -642,8 +763,8 @@ bool applyCloudBoards(JsonArrayConst entries) {
     Board incoming = parseBoard(item, 1);
     Board *board = boardForPortal(item, incoming.address, incoming.kind);
     if (board == nullptr) {
-      // Un dispositivo Zigbee si aggiunge solo abbinandolo.
-      if (toBool(item["zigbee"], false) || incoming.address == 0 || !addressFree(incoming.address)) continue;
+      // Un dispositivo Zigbee si aggiunge solo abbinandolo, rele' e sonda a bordo solo da qui.
+      if (toBool(item["zigbee"], false) || toText(item["onboard"], "").length() || incoming.address == 0 || !addressFree(incoming.address)) continue;
       if (g_config.boards.size() >= MAX_BOARDS) break;
       incoming.zigbee = "";
       g_config.boards.push_back(incoming);
@@ -655,6 +776,16 @@ bool applyCloudBoards(JsonArrayConst entries) {
         addressFree(incoming.address)) {
       board->address = incoming.address;
       changed = true;
+    }
+    // Un portale che non conosce queste impostazioni non le nomina.
+    if (item["hideSetpoint"].is<bool>() && board->kind == "thermostat") {
+      Board fixed;
+      fixed.kind = board->kind;
+      fixed.onboard = board->onboard;
+      parseFixed(item, fixed);
+      changed |= assign(board->fixedMode, fixed.fixedMode);
+      changed |= assign(board->hideSetpoint, fixed.hideSetpoint);
+      changed |= assign(board->fixedSetpoint, fixed.fixedSetpoint);
     }
     JsonArrayConst channels = item["channels"].as<JsonArrayConst>();
     if (channels.isNull()) continue;
@@ -687,7 +818,8 @@ bool applyCloudBoards(JsonArrayConst entries) {
 bool removeBoard(const String &id) {
   for (auto board = g_config.boards.begin(); board != g_config.boards.end(); ++board) {
     if (board->id != id) continue;
-    if (board->zigbee.length()) return false;  // si toglie dalla rete Zigbee, non da qui
+    // Dalla rete Zigbee, o dalla configurazione dei rele' a bordo: non da qui.
+    if (board->zigbee.length() || board->onboard.length()) return false;
     g_config.boards.erase(board);
     g_config.revision++;
     return true;
@@ -910,7 +1042,7 @@ bool applyJson(JsonObjectConst input, String &error) {
   if (input["update"].is<JsonObjectConst>()) {
     JsonObjectConst update = input["update"];
     next.update.enabled = toBool(update["enabled"], next.update.enabled);
-    next.update.repo = toText(update["repo"], next.update.repo);
+    next.update.server = toText(update["server"], next.update.server);
     next.update.checkIntervalHours =
         constrain(toInt(update["checkIntervalHours"], next.update.checkIntervalHours), 0, 720);
   }
@@ -1011,6 +1143,15 @@ bool applyJson(JsonObjectConst input, String &error) {
     if (display["thermostat"].is<const char *>()) next.display.thermostat = toText(display["thermostat"], "");
   }
 
+  if (input["onboard"].is<JsonObjectConst>()) {
+    JsonObjectConst onboard = input["onboard"];
+    next.onboard.relays[0] = relayMode(toText(onboard["relay1"], next.onboard.relays[0]));
+    next.onboard.relays[1] = relayMode(toText(onboard["relay2"], next.onboard.relays[1]));
+    next.onboard.probe = toBool(onboard["probe"], next.onboard.probe);
+    next.onboard.probeOffset = constrain(toFloat(onboard["probeOffset"], next.onboard.probeOffset), -10.0f, 10.0f);
+    next.onboard.differential = constrain(toFloat(onboard["differential"], next.onboard.differential), 0.1f, 3.0f);
+  }
+
   if (input["roomColors"].is<JsonObjectConst>()) {
     next.roomColors.clear();
     for (JsonPairConst pair : input["roomColors"].as<JsonObjectConst>()) {
@@ -1024,6 +1165,7 @@ bool applyJson(JsonObjectConst input, String &error) {
   if (input["boards"].is<JsonArrayConst>()) {
     parseBoards(input["boards"].as<JsonArrayConst>(), next.boards);
   }
+  syncOnboard(next);
 
   if (input["sequences"].is<JsonArrayConst>()) {
     parseSequences(input["sequences"].as<JsonArrayConst>(), next.sequences);
@@ -1084,7 +1226,7 @@ void toJson(JsonObject out, bool includeSecrets) {
 
   JsonObject update = out["update"].to<JsonObject>();
   update["enabled"] = current.update.enabled;
-  update["repo"] = current.update.repo;
+  update["server"] = current.update.server;
   update["checkIntervalHours"] = current.update.checkIntervalHours;
 
   JsonObject rtc = out["rtc"].to<JsonObject>();
@@ -1164,6 +1306,13 @@ void toJson(JsonObject out, bool includeSecrets) {
   display["showThermostat"] = current.display.showThermostat;
   display["thermostat"] = current.display.thermostat;
 
+  JsonObject onboard = out["onboard"].to<JsonObject>();
+  onboard["relay1"] = current.onboard.relays[0];
+  onboard["relay2"] = current.onboard.relays[1];
+  onboard["probe"] = current.onboard.probe;
+  onboard["probeOffset"] = roundf(current.onboard.probeOffset * 10.0f) / 10.0f;
+  onboard["differential"] = roundf(current.onboard.differential * 10.0f) / 10.0f;
+
   JsonObject roomColors = out["roomColors"].to<JsonObject>();
   for (const auto &pair : current.roomColors) roomColors[pair.first] = pair.second;
 
@@ -1180,6 +1329,8 @@ void toJson(JsonObject out, bool includeSecrets) {
     item["channelStart"] = board.channelStart;
     item["channelEnd"] = board.channelEnd;
     if (board.zigbee.length()) item["zigbee"] = board.zigbee;
+    if (board.onboard.length()) item["onboard"] = board.onboard;
+    fixedToJson(board, item);
     JsonArray channels = item["channels"].to<JsonArray>();
     for (const Channel &channel : board.channels) {
       JsonObject entry = channels.add<JsonObject>();

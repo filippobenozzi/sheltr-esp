@@ -10,8 +10,11 @@ void begin();
 void loop();
 
 bool onBattery();
-// false se la sonda non c'e' o non risponde.
+// Con la correzione scelta in configurazione. false se la sonda non c'e' o non risponde.
 bool temperature(float &celsius);
+
+// Rele' 0 (K1) e 1 (K2).
+void setRelay(int index, bool closed);
 
 void statusJson(JsonObject out);
 

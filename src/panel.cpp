@@ -8,7 +8,6 @@
 #include "display.h"
 #include "panel_controls.h"
 #include "settings.h"
-#include "zigbee_link.h"
 
 namespace panel {
 
@@ -22,6 +21,7 @@ constexpr uint32_t DRAW_FIRST_MS = 200;
 
 Controls g_controls;
 bool g_active = false;
+bool g_locked = false;  // temperatura nascosta: i tasti - e + non la cambiano
 uint32_t g_nextCheck = 0;
 Controls::Order g_order;
 uint32_t g_runAt = 0;
@@ -36,7 +36,8 @@ void check() {
   if (!cfg::config().display.showThermostat || !target().length()) return;
   cfg::Board *board = nullptr;
   if (cfg::findChannel(target(), &board) == nullptr || board == nullptr) return;
-  g_active = board->kind == "thermostat" && !zigbee::isProbe(board->zigbee);
+  g_active = board->kind == "thermostat" && !devices::isProbe(*board);
+  g_locked = board->hideSetpoint;
 }
 
 bool pressed(int pin) { return digitalRead(pin) == LOW; }
@@ -67,9 +68,9 @@ void loop() {
 
   const devices::ThermostatState *state = devices::thermostatState(target());
   Controls::Raw raw;
-  raw.minus = pressed(PIN_SW3);  // col display dritto, da sinistra: SW3, SW2, SW1
+  raw.minus = !g_locked && pressed(PIN_SW3);  // col display dritto, da sinistra: SW3, SW2, SW1
   raw.power = pressed(PIN_SW2);
-  raw.plus = pressed(PIN_SW1);
+  raw.plus = !g_locked && pressed(PIN_SW1);
   const bool wasPending = g_controls.pending();
   const float before = g_controls.pendingSetpoint();
   g_controls.update(raw, state == nullptr || state->isOn != 0, state == nullptr ? 21.0f : state->setpoint, now);
@@ -102,6 +103,7 @@ bool fill(display::View &view) {
 
   view.thermostat = true;
   view.name = channel->name.c_str();
+  view.locked = board->hideSetpoint;
   view.reachable = devices::boardOnline(board->address);
   if (state != nullptr) {
     view.hasRoom = state->hasTemperature;

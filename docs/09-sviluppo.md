@@ -52,9 +52,10 @@ Artefatti in `.pio/build/t-eth-lite-esp32s3/`:
 | `src/link_stream.{h,cpp}` | separa le trame delle schede dai messaggi del portale sulla linea condivisa col DR154 |
 | `src/sequences.{h,cpp}` | sequencer: esecuzione a passi con attese, senza bloccare il loop |
 | `src/metrics.{h,cpp}` | statistiche di carico del task principale |
-| `src/updater.{h,cpp}` | controllo e installazione degli aggiornamenti dalle release GitHub |
+| `src/updater.{h,cpp}`, `src/version.h` | controllo e installazione degli aggiornamenti dal portale |
 | `src/board_pins.h` | piedinatura e dotazione di ogni scheda (`SHELTR_HAS_*`) |
 | `src/board_io.{h,cpp}` | Cerebro Remote: relè, presenza rete, sonda di temperatura |
+| `src/onboard.{h,cpp}`, `src/onboard_unit.h` | relè e sonda a bordo come schede: on/off, termostato, sola lettura |
 | `src/power.{h,cpp}`, `src/power_watch.h` | rete o batteria, e quando avvisare che manca la corrente |
 | `src/panel.{h,cpp}`, `src/panel_controls.h` | i tre tasti in modalità termostato |
 | `src/notifier.{h,cpp}` | coda degli avvisi: al portale, o via email se il portale non c'è |
@@ -95,32 +96,35 @@ nascosta non si interroga il gateway.
 Per lavorare sull'interfaccia basta modificare `web/index.html` e ricompilare: lo script rileva la
 modifica e rigenera l'header.
 
-## Integrazione continua
-
-`.github/workflows/build.yml`:
-
-1. **test** — compila ed esegue i test in `test/`.
-2. **build** — compila Cerebro Lite con PlatformIO e carica gli artefatti (`firmware.bin`, `merged`, bootloader,
-   tabella partizioni). Prima di compilare incide nel binario il tag della release
-   (`SHELTR_FW_RELEASE`), che il dispositivo confronta con GitHub per gli aggiornamenti.
-3. **remote** — compila i due firmware di Cerebro Remote.
-4. **prerelease** — solo su `main`: pubblica la release `v<versione>-build.<numero>` con tutti i binari,
-   scaricabile da chiunque e usata dal dispositivo per l'auto-aggiornamento.
-5. **pages** — solo su `main`: costruisce il sito (`site/` + binari + un manifest per firmware) e
-   lo pubblica su GitHub Pages.
-6. **release** — sui tag `v*`: allega i binari alla release.
-
-La build si può rilanciare anche a mano: su GitHub (*Actions → Build firmware → Run workflow*) o dal portale, in
-*Tools → Firmware*. Da quella pagina si installano via USB tutti i firmware.
-
-Per pubblicare una nuova versione:
+## Prove sul computer
 
 ```bash
-# aggiorna SHELTR_FW_VERSION in platformio.ini e in boards/*/platformio.ini
-git commit -am "release: 0.2.0"
-git tag v0.2.0
-git push origin main --tags
+scripts/test.sh
 ```
+
+Compila ed esegue tutte le prove in `test/`, in parallelo: non serve la scheda.
+
+## Pubblicare una versione
+
+I gateway cercano gli aggiornamenti sul **portale**, che distribuisce i firmware che ha nella cartella
+`backend/firmware`. Una versione nuova si fa così, col progetto `sheltr-cloud` accanto a questo:
+
+1. alza `SHELTR_FW_VERSION` in `platformio.ini` e in `boards/*/platformio.ini` (uguale nei tre file) e fai il commit;
+2. `scripts/publish.sh` fa le prove, compila i tre firmware e li copia nel portale con versione e impronte;
+3. nel portale fai il commit e lancia `scripts/release.sh`. Aggiornato il server, i gateway vedono la versione nuova.
+
+La versione si confronta per numero: senza alzarla nessuno si accorge del cambiamento, e lo script si ferma.
+
+## Integrazione continua
+
+`.github/workflows/build.yml`, su GitHub a ogni push su `main`:
+
+1. **test** — `scripts/test.sh`.
+2. **build** e **remote** — compilano i tre firmware e ne caricano gli artefatti.
+3. **prerelease** — pubblica la release `v<versione>-build.<numero>`. Serve ai gateway **fino alla 0.7.1**, che cercano
+   gli aggiornamenti lì: quando sono tutti alla 0.8.0 si può togliere.
+4. **pages** — ricostruisce la pagina di flash su GitHub Pages.
+5. **release** — sui tag `v*`: allega i binari alla release.
 
 > La prima volta va abilitato GitHub Pages nelle impostazioni del repository
 > (*Settings → Pages → Source: GitHub Actions*).

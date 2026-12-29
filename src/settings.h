@@ -93,6 +93,14 @@ struct Board {
   // Dispositivo Zigbee rappresentato da questa scheda (indirizzo IEEE, 16 cifre
   // esadecimali). Vuoto = scheda vera, collegata al bus.
   String zigbee;
+  // Rele' o sonda a bordo rappresentati da questa scheda: "relay1", "relay2" o "probe".
+  // Vuoto = non e' a bordo. Queste schede le crea e le toglie OnboardCfg.
+  String onboard;
+  // Termostati: stagione fissa ("winter", "summer", vuoto = si sceglie), temperatura e frecce
+  // nascoste nel controllo, temperatura fissa (0 = nessuna, solo con le frecce nascoste).
+  String fixedMode;
+  bool hideSetpoint = false;
+  float fixedSetpoint = 0.0f;
   std::vector<Channel> channels;
 };
 
@@ -149,11 +157,21 @@ struct RtcCfg {
   uint8_t address = 0x68;
 };
 
-// Aggiornamento firmware dalle release GitHub del progetto.
+// Aggiornamento firmware dal portale.
 struct UpdateCfg {
-  bool enabled = true;                             // controllo automatico
-  String repo = "filippobenozzi/sheltr-esp";       // <owner>/<repo>
-  uint16_t checkIntervalHours = 12;                // 0 = solo controllo manuale
+  bool enabled = true;                     // controllo automatico
+  String server = "smartdomocerebro.it";   // portale che distribuisce i firmware
+  uint16_t checkIntervalHours = 12;        // 0 = solo controllo manuale
+};
+
+constexpr size_t RELAY_COUNT = 2;
+
+// Rele' e sonda a bordo del Cerebro Remote: ognuno, se si usa, diventa una scheda.
+struct OnboardCfg {
+  String relays[RELAY_COUNT] = {"off", "off"};  // off | switch | thermostat (con la sonda)
+  bool probe = false;          // la sonda si vede da sola fra i dispositivi
+  float probeOffset = 0.0f;    // correzione della sonda, in gradi
+  float differential = 0.3f;   // sotto (o sopra) il setpoint di quanto, prima di accendere
 };
 
 struct MqttCfg {
@@ -253,6 +271,7 @@ struct Config {
   UiCfg ui;
   PowerCfg power;
   DisplayCfg display;
+  OnboardCfg onboard;
   std::map<String, String> roomColors;
   std::vector<Board> boards;
   std::vector<Sequence> sequences;
@@ -278,12 +297,16 @@ void profileJson(const Profile &profile, const String &kind, JsonObject out);
 // Serializza una sequenza completa (passi e orari) per il portale.
 void sequenceJson(const Sequence &sequence, JsonObject out);
 
+// Stagione e temperatura fisse di un termostato (per gli altri moduli non aggiunge niente).
+void fixedJson(const Board &board, JsonObject out);
+
 // Applica le impostazioni arrivate dal portale: moduli (nomi, stanze, preferiti, notifiche,
 // programmi orari), ingressi, sequenze, colori, polling e batteria. I moduli che il portale
 // non nomina restano. Ritorna true se qualcosa e' cambiato (allora va salvato e ripubblicato).
 bool applyCloudSettings(JsonObjectConst input);
 
-// Toglie un modulo del bus (chiesto dal portale). I dispositivi Zigbee si tolgono dalla loro rete.
+// Toglie un modulo del bus (chiesto dal portale). I dispositivi Zigbee si tolgono dalla loro
+// rete, rele' e sonda a bordo dalla configurazione del gateway.
 bool removeBoard(const String &id);
 
 // Utility condivise
@@ -299,6 +322,7 @@ void setRoomColor(const String &room, const String &color);
 Board *findBoard(const String &boardId);
 Board *findBoardByAddress(uint8_t address);
 Board *findBoardByZigbee(const String &ieee);
+Board *findBoardOnboard(const String &key);
 // true se a quell'indirizzo risponde un dispositivo Zigbee, non una scheda sul bus.
 bool isZigbeeAddress(uint8_t address);
 Channel *findChannel(const String &entityId, Board **boardOut);

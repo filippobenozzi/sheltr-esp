@@ -140,12 +140,16 @@ void drawThermostat(const View &view, Canvas &out) {
   else centerTall(out, 2, "--.-");
 
   // Sopra i tasti: quello di sinistra abbassa, quello di destra alza.
-  const std::string value = view.on || view.pending ? "Set " + degrees(view.setpoint) + DEGREE : "SPENTO";
-  const size_t room = COLUMNS - 2;
-  const size_t before = value.size() < room ? (room - value.size()) / 2 : 0;
-  std::string line = "-" + std::string(before, ' ') + value.substr(0, room);
-  line.resize(COLUMNS - 1, ' ');
-  centerTall(out, 5, line + "+");
+  if (view.locked) {
+    centerTall(out, 5, view.on ? "ACCESO" : "SPENTO");
+  } else {
+    const std::string value = view.on || view.pending ? "Set " + degrees(view.setpoint) + DEGREE : "SPENTO";
+    const size_t room = COLUMNS - 2;
+    const size_t before = value.size() < room ? (room - value.size()) / 2 : 0;
+    std::string line = "-" + std::string(before, ' ') + value.substr(0, room);
+    line.resize(COLUMNS - 1, ' ');
+    centerTall(out, 5, line + "+");
+  }
 
   const std::string state = view.sending      ? "Invio..."
                             : view.failed     ? "Non risponde"

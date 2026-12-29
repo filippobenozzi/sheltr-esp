@@ -38,27 +38,30 @@ Per partire da una flash pulita:
 esptool.py --chip esp32s3 --port /dev/tty.usbserial-0001 erase_flash
 ```
 
-## Aggiornamento dalle release GitHub (consigliato)
+## Aggiornamento dal portale (consigliato)
 
-Ogni push su `main` pubblica una release con i binari compilati. Se il gateway raggiunge internet, può
-aggiornarsi da solo: *Sistema → Aggiornamento firmware* mostra la versione installata e il pulsante
-**Controlla aggiornamenti**; se la release più recente è diversa da quella installata compare
-**Scarica e aggiorna**, con barra di avanzamento e riavvio automatico al termine.
+I firmware nuovi stanno sul portale, `smartdomocerebro.it`. Un gateway con una rete sua (Wi-Fi o cavo) si aggiorna in
+due modi:
 
-- Il confronto è sul **tag della release**: la CI lo incide nel binario (`SHELTR_FW_RELEASE`), quindi il
-  dispositivo sa esattamente da quale release proviene. Un firmware compilato in locale si dichiara `dev`
-  e vedrà quindi sempre un aggiornamento disponibile.
-- Il controllo automatico gira ogni 12 ore (configurabile, 0 = solo manuale) e non fa nulla se il
-  dispositivo è offline.
-- Il download scrive nella partizione OTA inattiva da un task dedicato: l'interfaccia resta raggiungibile
-  e mostra i byte scaricati. La configurazione salvata non viene toccata.
-- Il repository controllato è `filippobenozzi/sheltr-esp` ed è modificabile (campo `update.repo`), utile
-  se lavori su un fork.
+- **da qui**: *Sistema → Aggiornamento firmware* mostra la versione installata e **Controlla aggiornamenti**; se sul
+  portale ce n'è una più nuova compare **Scarica e aggiorna**, con l'avanzamento e il riavvio alla fine;
+- **dal portale**, anche a distanza: nella pagina del gateway, il pulsante **Aggiorna**.
 
-> La connessione a GitHub è HTTPS **senza verifica del certificato**: senza orologio sincronizzato la
-> validazione fallirebbe al primo avvio. L'integrità del binario è comunque verificata dall'ESP32 in
-> scrittura (magic byte e checksum dell'immagine), quindi un file corrotto o incompleto non viene mai
-> avviato. Se la rete non è affidabile, usa l'upload manuale del file scaricato a mano.
+- Si confronta il **numero di versione**: si propone solo una versione più nuova di quella installata.
+- Il controllo automatico gira ogni 12 ore (configurabile, 0 = solo manuale) e non installa niente da solo.
+- Il download scrive nella partizione OTA inattiva da un task dedicato: l'interfaccia resta raggiungibile. Prima di
+  usarlo il gateway ne controlla dimensione e impronta SHA-256. La configurazione salvata non viene toccata.
+- Chi ospita un portale suo ne scrive l'indirizzo in `update.server` (di fabbrica `smartdomocerebro.it`; con `http://`
+  davanti si usa una connessione in chiaro, per le prove).
+- Un gateway che esce **solo attraverso il DR154** non può scaricarlo (dalla seriale passano solo i messaggi del
+  portale): si collega al Wi-Fi per il tempo dell'aggiornamento, oppure si usa la USB.
+
+> La connessione è HTTPS **senza verifica del certificato**: senza orologio sincronizzato la validazione fallirebbe al
+> primo avvio. L'impronta protegge da un file rovinato o incompleto, non da qualcuno che si metta in mezzo alla rete:
+> se la rete non è affidabile, usa la USB o il caricamento a mano.
+
+**Dalla 0.7.1 o precedenti**: quei firmware cercano ancora gli aggiornamenti nelle release di GitHub. Il primo passaggio
+alla 0.8.0 si fa quindi da *Sistema → Aggiornamento firmware* del gateway, o via USB; da lì in poi vale quanto sopra.
 
 ## Aggiornamento OTA manuale
 

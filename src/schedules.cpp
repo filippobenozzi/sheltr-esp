@@ -14,6 +14,7 @@ namespace schedules {
 namespace {
 
 constexpr uint32_t INTERVAL_MS = 20000;
+constexpr const char *OUTSIDE = "fuori fascia";
 
 uint32_t g_nextRunAt = 15000;
 uint32_t g_lastRunAt = 0;
@@ -91,7 +92,7 @@ String thermostatTarget(const cfg::Profile &profile, int nowMinute, int weekday,
     return entry.from + "-" + entry.to + "/" + String(setpoint, 1) + "/" + mode + "/" +
            String(startedOn);
   }
-  return "fuori fascia";
+  return OUTSIDE;
 }
 
 // Orari di avvio delle sequenze: ognuna parte per conto suo, anche se più
@@ -130,7 +131,13 @@ void applyThermostatProfiles(int nowMinute, int weekday) {
       float target = 21.0f;
       String mode = "winter";
       const String band = thermostatTarget(channel.profile, nowMinute, weekday, target, mode);
+      if (board.fixedMode.length()) mode = board.fixedMode;
       if (zigbee::isHeatingOnly(board.zigbee)) mode = "winter";  // "estate" la rifiuterebbe
+      if (band != OUTSIDE) {
+        if (board.fixedSetpoint > 0.0f) target = board.fixedSetpoint;
+      } else if (mode == "summer") {
+        target = 30.0f;  // l'antigelo (5 gradi) d'estate vorrebbe dire raffrescare senza sosta
+      }
 
       const devices::ThermostatState *state = devices::thermostatState(id);
       // La fascia che inizia riaccende; chi viene spento dopo resta spento fino alla prossima.
@@ -145,7 +152,7 @@ void applyThermostatProfiles(int nowMinute, int weekday) {
         continue;
       }
 
-      const devices::CommandResult result = devices::commandThermostat(id, true, target, mode, 1);
+      const devices::CommandResult result = devices::commandThermostat(id, true, target, mode, 1, true);
       if (result.ok) {
         g_bands[id] = band;  // se non risponde si riprova al prossimo giro
         g_applied++;

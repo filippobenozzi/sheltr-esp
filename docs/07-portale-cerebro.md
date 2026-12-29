@@ -115,11 +115,12 @@ una finta trama potrebbe comparire. Il gateway lo chiede anche al portale (`"sha
 | `cmd` | portale → dispositivo | frame protocollo 1.6 (binario o esadecimale) |
 | `settings` | portale → dispositivo | JSON con `revision`, `boards` (coi canali), `sequences`, `inputs`, `roomColors`, `power` e `pollIntervalSec`; parte solo se il gateway è rimasto indietro |
 | `pub` | dispositivo → portale | frame di risposta letto dal bus |
-| `event` | dispositivo → portale | scatto di un ingresso, corrente mancata o tornata |
-| `action` | portale → dispositivo | azioni immediate: `sequence.run`, `sequence.stop`, `board.remove` (`id`), `bus.scan` (`from`, `to`: chi risponde torna come `pub`) |
+| `event` | dispositivo → portale | scatto di un ingresso, corrente mancata o tornata, avanzamento di un aggiornamento (`"type": "update"`) |
+| `action` | portale → dispositivo | azioni immediate: `sequence.run`, `sequence.stop`, `board.remove` (`id`), `bus.scan` (`from`, `to`: chi risponde torna come `pub`), `firmware.update` |
 | `bridge/status` | dispositivo → portale | `online` dopo ogni abbinamento confermato (l'uscita la rileva il portale dalla connessione) |
 
-`features` dice al portale cosa può fare da lì: `boards` (scrivere e cercare le schede), `power` (batteria e avviso). Con un
+`features` dice al portale cosa può fare da lì: `boards` (scrivere e cercare le schede), `power` (batteria e avviso),
+`update` (aggiornare il firmware). Con un
 firmware precedente alla 0.7.0 il portale continua a mandare solo le impostazioni dei canali, in `channels`.
 
 Il payload di configurazione:
@@ -156,7 +157,10 @@ applicata.
 - Le schede si riconoscono dall'**id**, altrimenti da **indirizzo e tipo**: un DR154 che comandava già i moduli passa dietro
   il gateway e nomi, stanze e profili orari finiscono dentro il gateway.
 - Le impostazioni del portale non tolgono mai una scheda: per quello c'è `board.remove`.
-- I dispositivi **Zigbee** si aggiungono e si tolgono solo dal gateway; dal portale se ne cambiano nome, stanza e profili.
+- I dispositivi **Zigbee**, i **relè e la sonda a bordo** si aggiungono e si tolgono solo dal gateway; dal portale se ne
+  cambiano nome, stanza e profili.
+- Anche stagione e temperatura fisse dei termostati (`fixedMode`, `hideSetpoint`, `fixedSetpoint` in ogni scheda) si
+  scelgono da una parte o dall'altra.
 - Le schede sono al massimo 32.
 
 I profili orari e le sequenze li esegue **il gateway**: continuano a funzionare anche senza cloud, e il portale non li
@@ -186,6 +190,17 @@ su `bridge/status` **prima** di ripubblicare configurazione e stati. Il portale 
 alla caduta della connessione (che rileva da sé), per capire che c'è stata un'interruzione: lo stato che arriva subito dopo lo adotta in **silenzio**, senza
 inviare notifiche, perché è un riallineamento e non un elenco di eventi appena accaduti (dopo un
 blackout, per esempio, il modulo riparte con i relè a riposo).
+
+## Aggiornamento del firmware
+
+I firmware stanno sul portale, agli indirizzi pubblici `/api/public/firmware/<scheda>` (il programma) e
+`/api/public/firmware/<scheda>/info` (versione, dimensione, SHA-256): `<scheda>` è `cerebro-remote-c6-firmware.bin` o
+`sheltr-esp-firmware.bin`. Il gateway li scarica con la sua rete.
+
+Chi gestisce l'impianto lo avvia anche dal portale: arriva l'azione `firmware.update` e il gateway racconta come va con
+eventi `{"type":"update","state":"downloading","installed":"0.8.0","version":"0.9.0","progress":40}`. Gli stati sono
+`available`, `downloading` (ogni 10%), `done` (si riavvia), `current` (era già l'ultima) e `failed`, con il motivo in
+`error`.
 
 ## Come vengono trattati i frame
 

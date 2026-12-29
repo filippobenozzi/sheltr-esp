@@ -23,6 +23,7 @@
 #define SHELTR_HAS_ZIGBEE 1
 #define SHELTR_HAS_DISPLAY 1
 #define SHELTR_HAS_POWER_SENSE 1  // presenza rete (U5) e batteria di riserva
+#define SHELTR_HAS_RELAYS 1       // K1, K2 e la sonda Dallas
 #define SHELTR_FIXED_PINS 1       // collegamenti sullo stampato: non si configurano
 
 // Il MAX13487 riporta in ricezione anche quello che trasmette.
@@ -93,6 +94,7 @@
 #define SHELTR_HAS_ZIGBEE 0
 #define SHELTR_HAS_DISPLAY 0
 #define SHELTR_HAS_POWER_SENSE 0
+#define SHELTR_HAS_RELAYS 0
 #define SHELTR_FIXED_PINS 0
 #define SHELTR_BUS_ECHO 0
 
@@ -138,7 +140,7 @@
 #define SHELTR_FW_VERSION "0.0.0-dev"
 #endif
 
-// File che questa scheda cerca nelle release GitHub per aggiornarsi: ogni scheda ha il
+// Firmware che questa scheda chiede al portale per aggiornarsi: ogni scheda ha il
 // suo, cosi' nessuna puo' installare il firmware di un'altra.
 #ifndef SHELTR_FW_ASSET
 #define SHELTR_FW_ASSET "sheltr-esp-firmware.bin"

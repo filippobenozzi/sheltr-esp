@@ -122,8 +122,10 @@ Sezioni che non riguardano schede e rete:
 | `ui` | `theme`: `light`, `dark`, `auto` |
 | `power` *(Cerebro Remote)* | `battery` (batteria di riserva montata), `notify` (avvisa quando la corrente manca e torna) |
 | `display` *(Cerebro Remote)* | `showThermostat`, `thermostat` (id del canale, es. `board-4-c1`) |
+| `onboard` *(Cerebro Remote)* | `relay1`, `relay2` (`off`, `switch`, `thermostat`), `probe` (mostra la sonda), `probeOffset` (correzione, ±10 °C), `differential` (0,1–3 °C) |
+| `update` | `enabled`, `checkIntervalHours`, `server` (portale da cui arrivano i firmware) |
 
-`GET /api/meta` riporta `theme`, `features` (cosa ha la scheda: `ethernet`, `zigbee`, `display`, `power`,
+`GET /api/meta` riporta `theme`, `features` (cosa ha la scheda: `ethernet`, `zigbee`, `display`, `power`, `relays`,
 `fixedPins`, `moduleOnBus`) e, su Cerebro Remote, `power`: `source` è `mains` o `battery`.
 
 Il `PUT` accetta solo le sezioni presenti nel corpo: per cambiare il baudrate basta
@@ -168,8 +170,8 @@ ottenuto con la password della sezione Sistema e da passare nell'header `X-Shelt
 | `/api/system/ota` | POST | upload multipart del firmware (`firmware=@file.bin`) |
 | `/api/frame` | POST | invio frame grezzo |
 | `/api/system/update` | GET | stato del controllo aggiornamenti |
-| `/api/system/update/check` | POST | interroga le release GitHub |
-| `/api/system/update/install` | POST | scarica e installa l'ultima release |
+| `/api/system/update/check` | POST | chiede al portale se c'è un firmware più nuovo |
+| `/api/system/update/install` | POST | scarica dal portale e installa quello trovato |
 | `/api/system/rtc` | POST | `{"action":"fromRtc"\|"toRtc"\|"set","time":"YYYY-MM-DDTHH:MM"}` |
 | `/api/wifi/scan` | GET | reti WiFi visibili (libera in modalità hotspot) |
 | `/api/wifi/connect` | POST | `{"ssid","password"}` (libera in modalità hotspot) |

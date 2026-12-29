@@ -16,10 +16,10 @@ ripristino di fabbrica; le API lo ignorano se provi a cambiarlo. Il nome dell'im
 | Sezione | Contenuto |
 |---|---|
 | **Controllo** | preferiti e stanze; entrando in una stanza si vedono i suoi dispositivi e le sue sequenze |
-| **Configurazione** | nome e aspetto, WiFi, portale, alimentazione, display, Zigbee, schede, ingressi, sequenze, colori, Home Assistant |
+| **Configurazione** | nome e aspetto, WiFi, portale, alimentazione, display, relè e sonda, Zigbee, schede, ingressi, sequenze, colori, Home Assistant |
 | **Sistema** *(protetta da password)* | stato, bus seriale, orologio, rete, accesso, avvisi via email, diagnostica frame, aggiornamento, backup, manutenzione |
 
-Compaiono solo le voci che la scheda ha davvero: su Cerebro Lite non ci sono alimentazione, display e Zigbee, su
+Compaiono solo le voci che la scheda ha davvero: su Cerebro Lite non ci sono alimentazione, display, relè e Zigbee, su
 Cerebro Remote non si scelgono i pin, che sono quelli del circuito.
 
 Quando si cambia qualcosa in *Configurazione* o in *Sistema* compare in basso la barra **Modifiche non salvate**, con
@@ -55,6 +55,10 @@ Una **scheda** rappresenta un modulo fisico sul bus:
 | `address` | indirizzo sul bus (0–254), quello impostato con i dip-switch |
 | `channelStart` / `channelEnd` | intervallo di canali attivi |
 | `channels[]` | nome e stanza di ogni canale, più l'eventuale profilo orario |
+| `fixedMode` | solo termostati: `winter` o `summer`, stagione fissa; `null`: si sceglie dal controllo |
+| `hideSetpoint` | solo termostati: `true` nasconde la temperatura scelta e le frecce |
+| `fixedSetpoint` | solo con `hideSetpoint`: temperatura fissa (5–30, passo 0,5); `null`: nessuna |
+| `onboard` | `relay1`, `relay2` o `probe`: relè o sonda a bordo ([Cerebro Remote](11-cerebro-remote.md#relè-e-sonda-a-bordo)); la gestisce il gateway |
 
 Numero massimo di canali per tipo: **luci 8**, **tapparelle 4**, **dimmer 1**, **termostato 1** — gli
 stessi limiti del portale Smart Domo Cerebro.
@@ -130,13 +134,28 @@ configurazione.
                { "from": "17:00", "to": "22:30", "setpoint": 20.5, "mode": "winter", "days": [1,2,3,4,5] } ] }
 ```
 
-Fuori da ogni fascia il termostato viene portato a **5 °C** (antigelo). Il motore controlla i profili ogni
+Fuori da ogni fascia il termostato viene portato a **5 °C** (antigelo), o a **30 °C** se ha la stagione fissa in estate:
+d'estate 5 °C vorrebbe dire raffrescare senza sosta. Il motore controlla i profili ogni
 20 secondi e riapplica il valore solo se lo stato corrente diverge: nessun frame inutile sul bus.
 
 Quando una fascia **inizia** il termostato viene **riacceso**, anche se era stato spento; lo stesso succede quando
 finisce e si passa all'antigelo. Se lo si spegne durante una fascia resta spento fino al cambio successivo. Dopo un
 riavvio del gateway, o quando si modifica o si attiva il profilo, la fascia in corso vale come appena iniziata. Se un
 termostato a batteria non riceve l'accensione, il gateway riprova finché ci riesce.
+
+### Stagione e temperatura fisse
+
+In *Configurazione → Schede* ogni termostato ha **Inverno / estate** (*A scelta*, *Sempre inverno*, *Sempre estate*) e
+**Temperatura e frecce** (*Visibili* o *Nascoste*, con una **temperatura fissa** facoltativa).
+
+- Ciò che è fissato o nascosto **non compare** nel controllo: con tutti e due resta solo la temperatura misurata.
+- Quello che si fissa parte subito verso il termostato, e da lì in poi vale qualunque cosa si chieda: dall'interfaccia,
+  dal portale, da Home Assistant, dai tasti o da una sequenza.
+- Nei profili orari le fasce usano la temperatura e la stagione fisse; i valori scritti nelle fasce restano, e tornano a
+  valere quando si toglie il blocco.
+- Accendere e spegnere si può sempre.
+
+Le stesse scelte ci sono nel portale (*Moduli → Impostazioni del modulo*) e si allineano nei due sensi.
 
 ## Sequencer
 

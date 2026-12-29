@@ -108,8 +108,59 @@ int main() {
   check(apply(R"({"revision":104,"channels":[{"id":"b1-c1","favorite":false,"room":"Salotto"}]})"), "senza moduli");
   check(!at(4)->channels[0].favorite && at(4)->channels[0].room == "Salotto" && at(4)->channels[0].name == "Sala", "solo quei campi");
 
+  // Stagione e temperatura fisse dei termostati, da qui e dal portale.
+  auto local_apply = [](const char *json) {
+    JsonDocument doc;
+    String error;
+    check(!deserializeJson(doc, json) && cfg::applyJson(doc.as<JsonObjectConst>(), error), "configurazione locale");
+  };
+  auto by = [](const char *key) { return cfg::findBoardOnboard(key); };
+  check(apply(R"({"revision":110,"channels":[],"boards":[{"id":"radio","name":"Bagno","address":201,"kind":"thermostat","zigbee":true,
+      "fixedMode":"winter","hideSetpoint":true,"fixedSetpoint":21.6,"channelStart":1,"channelEnd":1,"channels":[]}]})"), "fisse dal portale");
+  check(at(201)->fixedMode == "winter" && at(201)->hideSetpoint && at(201)->fixedSetpoint == 21.5f, "arrotondata al mezzo grado");
+  check(apply(R"({"revision":111,"channels":[],"boards":[{"id":"radio","name":"Bagno 2","address":201,"kind":"thermostat","zigbee":true,"channels":[]}]})"), "portale vecchio");
+  check(at(201)->fixedMode == "winter" && at(201)->fixedSetpoint == 21.5f, "chi non le nomina non le tocca");
+  check(apply(R"({"revision":112,"channels":[],"boards":[{"id":"radio","name":"Bagno 2","address":201,"kind":"thermostat","zigbee":true,
+      "fixedMode":null,"hideSetpoint":false,"fixedSetpoint":19,"channels":[]}]})"), "tolte dal portale");
+  check(!at(201)->fixedMode.length() && !at(201)->hideSetpoint && at(201)->fixedSetpoint == 0.0f, "a frecce visibili niente temperatura fissa");
+
+  // Rele' e sonda a bordo: le schede nascono e spariscono con la loro funzione.
+  const size_t before = cfg::config().boards.size();
+  local_apply(R"({"onboard":{"relay1":"switch","relay2":"thermostat","probe":true,"probeOffset":-1.5,"differential":0.5}})");
+  check(cfg::config().boards.size() == before + 3, "tre schede in piu'");
+  check(by("relay1") && by("relay1")->kind == "light" && by("relay1")->address == 251 && by("relay1")->channels.size() == 1, "rele' 1 acceso/spento");
+  check(by("relay2")->kind == "thermostat" && by("relay2")->address == 252 && by("probe")->kind == "thermostat" && by("probe")->address == 253, "rele' 2 termostato, sonda");
+  check(cfg::config().onboard.probeOffset == -1.5f && cfg::config().onboard.differential == 0.5f, "correzione e differenziale");
+  const String relayId = by("relay1")->id;
+  by("relay1")->channels[0].room = "Garage";
+  by("relay1")->channels[0].profile.enabled = true;
+  check(cfg::save(), "salvata coi rele'");
+  cfg::config() = cfg::Config();
+  cfg::begin();
+  check(by("relay1") && by("relay1")->id == relayId && by("relay1")->channels[0].room == "Garage" && by("relay1")->channels[0].profile.enabled, "riletti uguali");
+  // Il portale li rinomina, ma non ne inventa e non li toglie.
+  check(apply((std::string(R"({"revision":113,"channels":[],"boards":[{"id":")") + relayId.c_str() +
+               R"(","name":"Cancello","address":251,"kind":"light","onboard":"relay1","channels":[{"channel":1,"name":"Cancello","room":"Cortile"}]}]})").c_str()), "rinominato dal portale");
+  check(by("relay1")->name == "Cancello" && by("relay1")->channels[0].room == "Cortile", "nome e stanza");
+  check(!cfg::removeBoard(relayId), "dal portale non si toglie");
+  // Cambia funzione: stesso modulo, programmi azzerati. L'indirizzo occupato si lascia.
+  local_apply(R"({"onboard":{"relay1":"thermostat"}})");
+  check(by("relay1")->id == relayId && by("relay1")->kind == "thermostat" && !by("relay1")->channels[0].profile.enabled && by("relay1")->name == "Cancello", "da on/off a termostato");
+  cfg::Board wired;
+  wired.id = "cavo";
+  wired.address = 251;
+  wired.channels.push_back(cfg::Channel());
+  cfg::config().boards.push_back(wired);
+  local_apply(R"({"onboard":{"relay2":"off","probe":false}})");
+  check(by("relay2") == nullptr && by("probe") == nullptr && by("relay1")->address == 250 && at(251)->id == "cavo", "tolti, e l'indirizzo resta alla scheda vera");
+  // Un modulo a bordo che il portale ricorda ma qui non c'e' piu' non diventa una scheda del bus.
+  apply(R"({"revision":114,"channels":[],"boards":[{"id":"vecchio","name":"Sonda","address":253,"kind":"thermostat","onboard":"probe","channels":[]}]})");
+  check(at(253) == nullptr, "la sonda si accende solo da qui");
+  local_apply(R"({"onboard":{"relay1":"off"}})");
+  check(cfg::config().boards.size() == before + 1, "tutto spento: restano le altre");
+
   // Troppi moduli: ci si ferma al massimo.
-  std::string many = R"({"revision":105,"channels":[],"boards":[)";
+  std::string many = R"({"revision":205,"channels":[],"boards":[)";
   for (int i = 0; i < 40; i++) {
     many += (i ? "," : "") + std::string("{\"id\":\"m") + std::to_string(i) + "\",\"address\":" + std::to_string(20 + i) + ",\"kind\":\"dimmer\",\"channels\":[]}";
   }

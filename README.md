@@ -42,13 +42,15 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
   Un'unica connessione TCP verso il gateway del portale, niente broker né credenziali da copiare.
 - **Dispositivi Zigbee** (Cerebro Remote): abbinamento dall'interfaccia, ogni dispositivo diventa una scheda
   AlgoDomo comandabile anche dal bus.
+- **Relè e sonda a bordo** (Cerebro Remote): on/off o termostato sulla temperatura della sonda.
+- **Termostati bloccabili**: stagione fissa, temperatura e frecce nascoste, temperatura fissa.
 - **Avviso quando manca la corrente** (Cerebro Remote con batteria), dal portale o via email.
 - **Tema chiaro, scuro o automatico**, scelto in Configurazione.
 - **Profili orari** per luci, tapparelle e termostati, con orologio sincronizzato via NTP.
 - **Rete plug & play**: Ethernet W5500 in DHCP o IP statico, dominio locale `cerebro.local`, hotspot con
   captive portal al primo avvio per configurare il WiFi.
-- **Aggiornamento firmware** in tre modi: il dispositivo **si aggiorna da solo dalle release GitHub**
-  (controllo automatico e pulsante «Scarica e aggiorna»), oppure caricando il file dall'interfaccia (OTA),
+- **Aggiornamento firmware** in tre modi: **dal portale**, che distribuisce i firmware nuovi (dalla pagina del
+  gateway o, a distanza, dal portale stesso), oppure caricando il file dall'interfaccia (OTA),
   oppure dal browser via [ESP Web Tools](https://esphome.github.io/esp-web-tools/).
 
 ## Avvio rapido
@@ -74,7 +76,7 @@ src/                 firmware (protocollo, bus, entità, rete, web server, MQTT,
 web/index.html       interfaccia locale (compressa e incorporata nel binario a build time)
 boards/              Cerebro Remote: build del gateway e firmware del coordinatore Zigbee
 site/                pagina GitHub Pages per il flash da browser
-scripts/             script di build PlatformIO (asset web + binario unito)
+scripts/             prove, pubblicazione dei firmware sul portale, script di build PlatformIO
 docs/                documentazione completa
 lib/ETHClass2/       driver Ethernet W5500 fornito da LilyGO (MIT)
 ```
@@ -89,8 +91,8 @@ pio run -d boards/zigbee-coordinator                      # Cerebro Remote, coor
 ```
 
 Il primo comando produce `.pio/build/t-eth-lite-esp32s3/firmware.bin` (per l'OTA) e
-`sheltr-esp-merged.bin` (immagine completa da scrivere a `0x0`). Ogni push su `main` ricompila tutto con
-GitHub Actions e ripubblica la pagina di flash.
+`sheltr-esp-merged.bin` (immagine completa da scrivere a `0x0`). I gateway si
+aggiornano dal portale: [come si pubblica una versione](docs/09-sviluppo.md#pubblicare-una-versione).
 
 ## Mappa GPIO usati (Cerebro Lite)
 

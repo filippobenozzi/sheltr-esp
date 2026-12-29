@@ -54,6 +54,10 @@ Dalla maschera uscite il firmware ricava lo stato reale di ogni luce, dal livell
 da G5–G7 la temperatura ambiente e da G9 il setpoint; per i termostati il bit corrispondente della
 maschera uscite indica se il relè sta chiamando calore/freddo.
 
+I dispositivi del gateway (Zigbee, relè e sonda a bordo) rispondono con lo stesso formato e usano anche **G10**, che
+nelle schede vere è libero: nei 4 bit bassi i **decimi del setpoint**; per i relè a bordo il bit 4 (`0x10`) dice
+**estate**.
+
 ## Ciclo di un comando
 
 1. Costruzione del frame e attesa del mutex del bus (una sola transazione per volta).

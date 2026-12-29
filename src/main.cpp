@@ -10,6 +10,7 @@
 #include "mqtt_bridge.h"
 #include "net_manager.h"
 #include "notifier.h"
+#include "onboard.h"
 #include "panel.h"
 #include "power.h"
 #include "rtc.h"
@@ -38,6 +39,7 @@ void setup() {
                 cfg::config().device.id.c_str());
 
   devices::begin();
+  onboard::begin();
   rtc::begin();
   display::begin();
   panel::begin();
@@ -52,10 +54,10 @@ void setup() {
     }
   });
 
-  // I dispositivi Zigbee si vedono anche dal bus, come schede: se un altro master li
-  // interroga o li comanda si risponde per loro.
+  // Rele' a bordo e dispositivi Zigbee si vedono anche dal bus, come schede: se un altro
+  // master li interroga o li comanda si risponde per loro.
   Bus.onFrame([](const protocol::Frame &frame) {
-    if (!zigbee::handles(frame.address)) return;
+    if (!onboard::handles(frame.address) && !zigbee::handles(frame.address)) return;
     const SheltrBus::Result result = Bus.sendRaw(frame.raw);
     if (result.ok && result.hasFrame) Bus.reply(result.frame.raw);
   });
@@ -85,6 +87,7 @@ void loop() {
   updater::loop();
   notifier::loop();
   board_io::loop();
+  onboard::loop();
   power::loop();
   panel::loop();
   display::loop();

@@ -7,11 +7,13 @@
 #include "inputs.h"
 #include "json_utils.h"
 #include "net_manager.h"
+#include "onboard.h"
 #include "power.h"
 #include "protocol.h"
 #include "sequences.h"
 #include "settings.h"
 #include "cloud_link.h"
+#include "updater.h"
 #include "zigbee_link.h"
 
 namespace mqtt {
@@ -168,6 +170,12 @@ void publishDiscovery() {
         doc["state_closing"] = "CLOSING";
         doc["assumed_state"] = true;
         doc["optimistic"] = true;
+      } else if (devices::isProbe(board)) {
+        component = "sensor";
+        doc["state_topic"] = channelBase + "/temperature/state";
+        doc["device_class"] = "temperature";
+        doc["state_class"] = "measurement";
+        doc["unit_of_measurement"] = "°C";
       } else {
         component = "climate";
         doc["mode_command_topic"] = channelBase + "/mode/set";
@@ -178,8 +186,8 @@ void publishDiscovery() {
         doc["action_topic"] = channelBase + "/action/state";
         JsonArray modes = doc["modes"].to<JsonArray>();
         modes.add("off");
-        modes.add("heat");
-        if (!zigbee::isHeatingOnly(board.zigbee)) modes.add("cool");
+        if (board.fixedMode != "summer") modes.add("heat");
+        if (board.fixedMode != "winter" && !zigbee::isHeatingOnly(board.zigbee)) modes.add("cool");
         doc["min_temp"] = 5;
         doc["max_temp"] = 30;
         doc["temp_step"] = 0.5;
@@ -191,6 +199,12 @@ void publishDiscovery() {
       deviceJson(board, device);
       doc["json_attributes_topic"] = channelBase + "/attributes";
       publishDiscoveryPayload(prefix + "/" + component + "/" + uniqueId + "/config", doc);
+      if (board.onboard.length() || devices::isProbe(board)) {
+        // Prima poteva essere un altro tipo (rele' passato a termostato): si toglie quello vecchio.
+        for (const char *other : {"light", "climate", "sensor"}) {
+          if (component != other) publishLocal(prefix + "/" + other + "/" + uniqueId + "/config", "", true);
+        }
+      }
 
       JsonDocument attributes(&SpiRamAllocator::instance());
       attributes["board_id"] = board.id;
@@ -415,6 +429,12 @@ void cloudInstanceJson(JsonObject out) {
     item["channelStart"] = board.channelStart;
     item["channelEnd"] = board.channelEnd;
     if (board.zigbee.length()) item["zigbee"] = true;
+    // Rele' e sonda a bordo: nel portale non si tolgono e non si spostano.
+    if (board.onboard.length()) item["onboard"] = board.onboard;
+    if (board.kind == "thermostat" && (!board.zigbee.length() || zigbee::isListed(board.zigbee))) {
+      item["probe"] = devices::isProbe(board);
+    }
+    cfg::fixedJson(board, item);
     JsonArray channels = item["channels"].to<JsonArray>();
     for (const cfg::Channel &channel : board.channels) {
       JsonObject entry = channels.add<JsonObject>();
@@ -520,11 +540,14 @@ void handleCloudSettings(const uint8_t *payload, unsigned int length) {
     return;
   }
   const size_t before = cfg::config().boards.size();
+  const devices::FixedSnapshot fixedBefore;
   if (!cfg::applyCloudSettings(doc.as<JsonObjectConst>())) return;
+  fixedBefore.sendChanged();
   if (!cfg::save()) {
     log_w("Salvataggio impostazioni dal cloud fallito");
     return;
   }
+  onboard::configChanged();  // il portale puo' aver cambiato l'indirizzo di un rele'
   // I profili orari vengono riletti dalla configurazione a ogni giro di schedules::loop().
   log_i("Impostazioni applicate dal cloud");
   boardsChanged(cfg::config().boards.size() != before);
@@ -565,6 +588,11 @@ void handleCloudAction(const uint8_t *payload, unsigned int length) {
   if (action == "bus.scan") {
     g_scanNext = static_cast<uint8_t>(constrain(doc["from"] | 1, 1, 254));
     g_scanLast = static_cast<uint8_t>(constrain(doc["to"] | 16, static_cast<int>(g_scanNext), 254));
+    return;
+  }
+  if (action == "firmware.update") {
+    log_i("Aggiornamento del firmware chiesto dal portale");
+    updater::requestUpdate();
   }
 }
 
@@ -623,6 +651,7 @@ void sendHello() {
   // Cosa si puo' fare da la': scrivere e cercare i moduli, impostare la batteria.
   JsonArray features = root["features"].to<JsonArray>();
   features.add("boards");
+  features.add("update");
   if (power::available()) features.add("power");
   // Il DR154 sta sul bus delle schede: i testi non devono somigliare alle loro trame.
   if (cloudlink::viaModule() && SHELTR_USR_ON_BUS) root["sharedBus"] = true;
