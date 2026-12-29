@@ -23,7 +23,17 @@ enum class Found : uint8_t {
   Unknown,  // non si capisce che cos'e'
 };
 
+enum class Screen : uint8_t {
+  Network,     // rete, password e indirizzo in grande: quella di sempre, senza pagine
+  Thermostat,  // le altre sono le pagine scelte in Configurazione
+  Switch,      // presa, luce o rele': acceso o spento
+  Probe,       // sonda: solo la temperatura
+  Info,        // rete, portale, Zigbee, corrente e versione, tutto insieme
+};
+
 struct View {
+  Screen screen = Screen::Network;
+
   bool hasTime = false;
   std::string date;  // "24/12"
   std::string time;  // "14:05"
@@ -37,6 +47,11 @@ struct View {
   bool zigbee = false;
   std::string zigbeeState;  // ready | starting | failed | offline
   unsigned devices = 0;
+  unsigned missing = 0;     // quanti di questi non sono raggiungibili
+
+  std::string cloud;      // portale: off | connecting | pending | paired | denied
+  std::string cloudCode;  // il codice da scrivere nel portale per aggiungerlo a una casa
+  std::string firmware;
 
   bool pairing = false;      // si mostra il pairing: rete aperta, o quello che si e' trovato
   unsigned pairingLeft = 0;  // secondi; 0 = rete richiusa
@@ -50,8 +65,7 @@ struct View {
   bool hasTemperature = false;
   float temperature = 0;
 
-  // Modalita' termostato: prende il posto della schermata con rete e indirizzo.
-  bool thermostat = false;
+  // Le pagine: prendono il posto della schermata con rete e indirizzo.
   std::string name;
   bool reachable = true;
   bool hasRoom = false;
@@ -59,12 +73,13 @@ struct View {
   float setpoint = 21;
   bool locked = false;  // la temperatura scelta non si mostra e non si cambia
   bool on = true;
+  bool known = true;     // presa: false = non ha ancora detto se e' accesa
   bool running = false;  // sta scaldando (o raffrescando)
   bool cooling = false;
   bool pending = false;  // regolazione fatta coi tasti, non ancora mandata
   bool sending = false;
   bool failed = false;
-  unsigned page = 0;   // quale termostato, se ce n'e' piu' d'uno
+  unsigned page = 0;   // quale pagina si guarda
   unsigned pages = 1;
 
   int countdown = -1;  // secondi che mancano, prende tutto lo schermo; -1 = nessun conto

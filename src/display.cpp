@@ -11,6 +11,7 @@
 #include "board_io.h"
 #include "devices.h"
 #include "display_layout.h"
+#include "mqtt_bridge.h"
 #include "net_manager.h"
 #include "panel.h"
 #include "settings.h"
@@ -109,7 +110,13 @@ View currentView() {
   view.zigbee = true;
   view.zigbeeState = zigbee::state().c_str();
   view.devices = zigbee::deviceCount();
+  view.missing = zigbee::missingCount();
 #endif
+
+  view.cloud = mqtt::cloudState();
+  if (view.cloud == "paired" && !mqtt::cloudConnected()) view.cloud = "connecting";  // non risponde piu'
+  view.cloudCode = cfg::deviceCode().c_str();
+  view.firmware = SHELTR_FW_VERSION;
 
   view.hasMains = true;
   view.battery = board_io::onBattery();

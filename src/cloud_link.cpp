@@ -23,6 +23,10 @@ constexpr uint32_t PING_MODULE_MS = 300000;
 // Conferma del portale: la rete mobile e' lenta, e sul modulo si aggiunge la seriale.
 constexpr uint32_t ACK_TCP_MS = 10000;
 constexpr uint32_t ACK_MODULE_MS = 12000;
+// Il portale si e' appena fatto sentire: la radio del modulo e' sveglia, la conferma arriva in
+// un paio di secondi. Se non arriva si e' persa, e si ripete prima.
+constexpr uint32_t ACK_MODULE_AWAKE_MS = 5000;
+constexpr uint32_t AWAKE_MS = 15000;
 constexpr uint8_t MAX_TRIES = 4;
 constexpr uint32_t RETRY_LATER_MS = 60000;
 constexpr uint8_t MAX_COLLISIONS = 8;
@@ -40,6 +44,7 @@ struct Outgoing {
   uint16_t id = 0;
   uint8_t tries = 0;
   uint32_t notBefore = 0;
+  bool kept = false;  // non puo' andare perso: si ripete finche' il portale lo conferma
 };
 
 struct Incoming {
@@ -122,10 +127,8 @@ bool due(uint32_t at) { return static_cast<int32_t>(millis() - at) >= 0; }
 
 // Presentazione, ping e conferme non aspettano di essere in una casa.
 bool isControl(const String &sub) { return sub == "hello" || sub == "ping" || sub == "ack"; }
-// Messaggi che non possono andare persi: si ripetono finche' il portale li conferma.
-bool isKept(const String &sub) { return sub == "event" || sub == "config"; }
 // Il TCP consegna da solo; sulla linea del modulo due trasmissioni si possono scontrare.
-bool wantsAck(const String &sub) { return !isControl(sub) && (g_current.module || isKept(sub)); }
+bool wantsAck(const Outgoing &item) { return !isControl(item.sub) && (g_current.module || item.kept); }
 
 void queueAck(const char *sub, uint16_t id) {
   Outgoing item;
@@ -231,7 +234,7 @@ void clearSession() {
   // Il messaggio rimasto a meta' torna in coda, tranne gli stati: dopo la presentazione si
   // rimandano comunque tutti, aggiornati.
   Lock lock;
-  if (g_waitingAck && isKept(g_flying.sub)) {
+  if (g_waitingAck && g_flying.kept) {
     g_flying.tries = 0;
     g_flying.notBefore = 0;
     g_out.push_front(g_flying);
@@ -239,7 +242,7 @@ void clearSession() {
   g_waitingAck = false;
   g_flying = Outgoing();
   g_in.clear();  // risposte della connessione di prima
-  for (auto it = g_out.begin(); it != g_out.end();) it = isKept(it->sub) ? it + 1 : g_out.erase(it);
+  for (auto it = g_out.begin(); it != g_out.end();) it = it->kept ? it + 1 : g_out.erase(it);
 }
 
 void closeTransport() {
@@ -353,7 +356,19 @@ bool take(Outgoing &item) {
   for (auto it = g_out.begin(); it != g_out.end(); ++it) {
     if (!isControl(it->sub) && (g_waitingAck || g_access != Access::Paired || !due(it->notBefore))) continue;
     item = std::move(*it);
-    g_out.erase(it);
+    it = g_out.erase(it);
+    // Gli stati in coda partono insieme, finche' stanno in una trama: ogni messaggio in piu'
+    // costa un'andata e ritorno col portale.
+    while (item.sub == "pub" && it != g_out.end()) {
+      if (it->sub != "pub") {
+        ++it;
+        continue;
+      }
+      if (item.payload.length() + it->payload.length() > linkcodec::CHUNK_BYTES) break;
+      item.payload += it->payload;
+      item.id = 0;  // il contenuto e' cambiato: per il portale e' un messaggio nuovo
+      it = g_out.erase(it);
+    }
     return true;
   }
   return false;
@@ -361,7 +376,7 @@ bool take(Outgoing &item) {
 
 void giveBack(Outgoing &item) {
   if (++item.tries >= MAX_TRIES) {
-    if (!isKept(item.sub)) {
+    if (!item.kept) {
       g_lost++;
       return;
     }
@@ -409,10 +424,11 @@ void transmit() {
     return;
   }
   g_sent++;
-  if (!wantsAck(item.sub)) return;
+  if (!wantsAck(item)) return;
   g_flying = std::move(item);
   g_waitingAck = true;
-  g_ackDeadline = millis() + (g_current.module ? ACK_MODULE_MS : ACK_TCP_MS);
+  const bool awake = g_lastRxAt != 0 && millis() - g_lastRxAt < AWAKE_MS;
+  g_ackDeadline = millis() + (!g_current.module ? ACK_TCP_MS : awake ? ACK_MODULE_AWAKE_MS : ACK_MODULE_MS);
 }
 
 void step() {
@@ -511,7 +527,7 @@ void loop() {
   }
 }
 
-bool send(const String &sub, String payload) {
+bool send(const String &sub, String payload, bool keep) {
   if (!g_enabled) return false;
   if (payload.length() > linkcodec::MAX_MESSAGE_BYTES) {
     log_w("Messaggio '%s' troppo grande per il portale (%u byte)", sub.c_str(), payload.length());
@@ -519,6 +535,7 @@ bool send(const String &sub, String payload) {
   }
   Outgoing item;
   item.sub = sub;
+  item.kept = keep && (sub == "event" || sub == "config");
   size_t bytes = payload.length();
   item.payload = std::move(payload);
   Lock lock;

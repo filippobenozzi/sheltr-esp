@@ -4,6 +4,8 @@
 
 #if SHELTR_HAS_DISPLAY
 
+#include <vector>
+
 #include "devices.h"
 #include "display.h"
 #include "pairing_screen.h"
@@ -22,11 +24,14 @@ constexpr uint32_t ERROR_SHOWN_MS = 4000;
 // tempo di dire che sta partendo.
 constexpr uint32_t DRAW_FIRST_MS = 200;
 
+using display::Screen;
+
 Controls g_controls;
-String g_target;         // termostato della pagina che si guarda; vuoto = modalita' spenta
+String g_target;  // canale della pagina che si guarda; vuoto = informazioni, o pagine spente
+Screen g_screen = Screen::Network;
 unsigned g_page = 0;
-unsigned g_pages = 0;    // quelli scelti che esistono ancora
-bool g_locked = false;  // temperatura nascosta: i tasti - e + non la cambiano
+unsigned g_pages = 0;   // canali scelti che esistono ancora, piu' le informazioni; 0 = pagine spente
+bool g_locked = false;  // niente temperatura da regolare: - e + cambiano pagina
 uint32_t g_nextCheck = 0;
 Controls::Order g_order;
 String g_orderFor;
@@ -45,47 +50,73 @@ constexpr uint32_t CHORD_WAIT_MS = 400;
 constexpr uint32_t CENTER_WAIT_MS = Controls::LONG_PRESS_MS + 200;
 constexpr uint32_t RESTART_SHOWN_MS = 900;  // il tempo di leggere lo zero
 
-cfg::Board *thermostatBoard(const String &id) {
+// Che cosa si vede nella pagina di un canale; Network = niente, non c'e' piu' o non e' da display.
+Screen screenOf(const String &id, bool &locked) {
   cfg::Board *board = nullptr;
-  if (!id.length() || cfg::findChannel(id, &board) == nullptr || board == nullptr) return nullptr;
-  return board->kind == "thermostat" && !devices::isProbe(*board) ? board : nullptr;
+  locked = true;
+  if (!id.length() || cfg::findChannel(id, &board) == nullptr || board == nullptr) return Screen::Network;
+  if (board->kind == "light") return Screen::Switch;
+  if (board->kind != "thermostat") return Screen::Network;
+  if (devices::isProbe(*board)) return Screen::Probe;
+  locked = board->hideSetpoint;
+  return Screen::Thermostat;
 }
 
 // Conta le pagine e ritrova quella che si sta guardando; se non c'e' piu' si torna alla prima.
-// `step` passa alla successiva.
-void check(unsigned step = 0) {
+// In fondo ci sono sempre le informazioni. `step`: di quante pagine spostarsi.
+void check(int step = 0) {
   g_nextCheck = millis() + TARGET_CHECK_MS;
-  const cfg::DisplayCfg &display = cfg::config().display;
-  g_pages = 0;
-  unsigned page = 0;
-  if (display.showThermostat) {
-    for (const String &id : display.thermostats) {
-      if (thermostatBoard(id) == nullptr) continue;
-      if (id == g_target) page = g_pages + step;
-      g_pages++;
+  struct Page {
+    String id;
+    Screen screen;
+    bool locked;
+  };
+  std::vector<Page> pages;
+  if (cfg::config().display.showPages) {
+    for (const String &id : cfg::config().display.pages) {
+      bool locked = true;
+      const Screen screen = screenOf(id, locked);
+      if (screen != Screen::Network) pages.push_back({id, screen, locked});
     }
   }
-  g_page = g_pages == 0 ? 0 : page % g_pages;
-  unsigned at = 0;
-  String target;
-  for (const String &id : display.thermostats) {
-    const cfg::Board *board = g_pages == 0 ? nullptr : thermostatBoard(id);
-    if (board == nullptr || at++ != g_page) continue;
-    target = id;
-    g_locked = board->hideSetpoint;
-    break;
+  if (!pages.empty()) pages.push_back({"", Screen::Info, true});
+  g_pages = pages.size();
+  if (g_pages == 0) {
+    g_page = 0;
+    g_target = "";
+    g_screen = Screen::Network;
+    return;
   }
-  g_target = target;
+  unsigned page = 0;
+  for (unsigned i = 0; i < g_pages; i++) {
+    if (pages[i].id == g_target && pages[i].screen == g_screen) page = i;
+  }
+  g_page = (page + g_pages + step) % g_pages;
+  g_target = pages[g_page].id;
+  g_screen = pages[g_page].screen;
+  g_locked = pages[g_page].locked;
+}
+
+bool isOn() {
+  if (g_screen == Screen::Switch) {
+    const devices::LightState *state = devices::lightState(g_target);
+    return state != nullptr && state->isOn == 1;
+  }
+  const devices::ThermostatState *state = devices::thermostatState(g_target);
+  return state == nullptr || state->isOn != 0;
 }
 
 // Esegue il comando in attesa.
 void runOrder() {
+  bool locked = false;
   const devices::CommandResult result =
-      devices::commandThermostat(g_orderFor, g_order.hasSetpoint, g_order.setpoint, "", g_order.power);
+      screenOf(g_orderFor, locked) == Screen::Switch
+          ? devices::commandLight(g_orderFor, g_order.power == 1 ? "on" : "off")
+          : devices::commandThermostat(g_orderFor, g_order.hasSetpoint, g_order.setpoint, "", g_order.power);
   g_order = Controls::Order();
   g_failedFor = result.ok ? String() : g_orderFor;
   g_failedUntil = millis() + ERROR_SHOWN_MS;
-  if (!result.ok) log_w("Termostato dal display: %s", result.error.c_str());
+  if (!result.ok) log_w("Comando dal display: %s", result.error.c_str());
   display::refresh();
 }
 
@@ -116,7 +147,7 @@ bool restartChord(uint32_t now) {
   if (fired) g_restartAt = (now + RESTART_SHOWN_MS) | 1;
   const int countdown = fired ? 0 : g_chord.counting() ? g_chord.secondsLeft(now) : -1;
   if (countdown != g_countdown) {
-    // Le pressioni con cui si e' cominciato non devono cambiare il termostato.
+    // Le pressioni con cui si e' cominciato non devono comandare niente.
     if (g_countdown < 0) {
       g_controls = Controls();
       g_order = Controls::Order();
@@ -161,19 +192,21 @@ void loop() {
     return;
   }
 
-  const devices::ThermostatState *state = active() ? devices::thermostatState(g_target) : nullptr;
+  const devices::ThermostatState *state =
+      g_screen == Screen::Thermostat ? devices::thermostatState(g_target) : nullptr;
   Controls::Raw raw;
   raw.power = pressed(PIN_SW2);  // col display dritto, da sinistra: SW3, SW2, SW1
   if (active()) {
     raw.minus = pressed(PIN_SW3);
     raw.plus = pressed(PIN_SW1);
     raw.locked = g_locked;
+    raw.passive = g_screen == Screen::Probe || g_screen == Screen::Info;
   }
   raw.covered = g_pairing.visible();
   raw.pairing = mayPair();
   const bool wasPending = g_controls.pending();
   const float before = g_controls.pendingSetpoint();
-  g_controls.update(raw, state == nullptr || state->isOn != 0, state == nullptr ? 21.0f : state->setpoint, now);
+  g_controls.update(raw, isOn(), state == nullptr ? 21.0f : state->setpoint, now);
   if (g_controls.pending() != wasPending || g_controls.pendingSetpoint() != before) display::refresh();
 
   const int pairingIn = g_controls.countdown(now);
@@ -197,12 +230,12 @@ void loop() {
     return;
   }
 
-  const bool turn = g_controls.takeTurn() && g_pages > 1;
-  if (turn) g_controls.sendNow();
+  const int turn = g_controls.takeTurn();
+  if (turn != 0) g_controls.sendNow();
   const Controls::Order order = g_controls.take();
   if (order.ready) queue(order, now);
-  if (turn) {
-    check(1);
+  if (turn != 0) {
+    check(turn);
     display::refresh();
   }
   if (g_order.ready && static_cast<int32_t>(now - g_runAt) >= 0) runOrder();
@@ -224,18 +257,25 @@ void fill(display::View &view) {
   }
 
   if (!active() || g_controls.info(millis())) return;
-  const devices::ThermostatState *state = devices::thermostatState(g_target);
+  view.page = g_page;
+  view.pages = g_pages;
+  if (g_screen == Screen::Info) {
+    view.screen = Screen::Info;
+    return;
+  }
   cfg::Board *board = nullptr;
   const cfg::Channel *channel = cfg::findChannel(g_target, &board);
   if (channel == nullptr || board == nullptr) return;
 
-  view.thermostat = true;
+  view.screen = g_screen;
   view.name = channel->name.c_str();
-  view.page = g_page;
-  view.pages = g_pages;
-  view.locked = board->hideSetpoint;
+  view.locked = g_locked;
   view.reachable = devices::boardOnline(board->address);
-  if (state != nullptr) {
+  if (g_screen == Screen::Switch) {
+    const devices::LightState *state = devices::lightState(g_target);
+    view.known = state != nullptr && state->isOn >= 0;
+    view.on = view.known && state->isOn == 1;
+  } else if (const devices::ThermostatState *state = devices::thermostatState(g_target)) {
     view.hasRoom = state->hasTemperature;
     view.room = state->temperature;
     view.setpoint = state->setpoint;

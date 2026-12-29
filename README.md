@@ -1,9 +1,8 @@
 # Cerebro
 
-[![Build firmware](https://github.com/filippobenozzi/sheltr-esp/actions/workflows/build.yml/badge.svg)](https://github.com/filippobenozzi/sheltr-esp/actions/workflows/build.yml)
 [![Licenza MIT](https://img.shields.io/badge/licenza-MIT-black)](LICENSE)
 
-> ⚡ **Flash dal browser**: <https://filippobenozzi.github.io/sheltr-esp/>
+> ⚡ **Flash dal browser**: dal portale, in *Tools → Firmware*
 > 📖 **Documentazione**: cartella [`docs/`](docs/)
 
 Firmware che trasforma un ESP32 in un **gateway locale del protocollo AlgoDomo 1.6**: parla direttamente con le schede sul bus seriale, espone un'interfaccia di controllo web
@@ -15,7 +14,7 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
 | Dispositivo | Scheda | In più |
 |---|---|---|
 | **Cerebro ETH S3** | LilyGO T-ETH-Lite ESP32S3 | Ethernet |
-| **Cerebro Remote** | ESP32-C6-Zero o ESP32-S3-Zero, più XIAO ESP32-C6 | [display con termostato](docs/11-cerebro-remote.md#display-e-tasti), RS485 a bordo, [batteria di riserva](docs/11-cerebro-remote.md#alimentazione-e-batteria), [dispositivi Zigbee](docs/11-cerebro-remote.md#zigbee) |
+| **Cerebro Remote** | ESP32-C6-Zero o ESP32-S3-Zero, più XIAO ESP32-C6 | [display con termostati, prese e sonde](docs/11-cerebro-remote.md#display-e-tasti), RS485 a bordo, [batteria di riserva](docs/11-cerebro-remote.md#alimentazione-e-batteria), [dispositivi Zigbee](docs/11-cerebro-remote.md#zigbee) |
 
 ## Cosa fa
 
@@ -51,12 +50,12 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
   captive portal al primo avvio per configurare il WiFi.
 - **Aggiornamento firmware** in tre modi: **dal portale**, che distribuisce i firmware nuovi (dalla pagina del
   gateway o, a distanza, dal portale stesso), oppure caricando il file dall'interfaccia (OTA),
-  oppure dal browser via [ESP Web Tools](https://esphome.github.io/esp-web-tools/).
+  oppure via USB dal browser, in *Tools → Firmware* del portale.
 
 ## Avvio rapido
 
-1. **Flash**: apri <https://filippobenozzi.github.io/sheltr-esp/> con Chrome/Edge, collega la scheda via
-   USB e premi il pulsante del tuo modello (Cerebro Remote ha due micro: gateway e coordinatore Zigbee).
+1. **Flash**: apri *Tools → Firmware* nel portale con Chrome/Edge, collega la scheda via USB e scegli il tuo
+   modello (Cerebro Remote ha due micro: gateway e coordinatore Zigbee).
 2. **Rete**:
    - con cavo Ethernet il gateway risponde su `http://cerebro.local`;
    - senza rete si accende l'hotspot `Cerebro-XXXX` (password `cerebro1234`) e il captive portal si apre da solo.
@@ -75,7 +74,6 @@ Niente Raspberry, niente server: tutto il protocollo è implementato a livello f
 src/                 firmware (protocollo, bus, entità, rete, web server, MQTT, profili orari)
 web/index.html       interfaccia locale (compressa e incorporata nel binario a build time)
 boards/              Cerebro Remote: build del gateway e firmware del coordinatore Zigbee
-site/                pagina GitHub Pages per il flash da browser
 scripts/             prove, pubblicazione dei firmware sul portale, script di build PlatformIO
 docs/                documentazione completa
 lib/ETHClass2/       driver Ethernet W5500 fornito da LilyGO (MIT)

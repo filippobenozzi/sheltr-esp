@@ -32,8 +32,7 @@ I test girano sul computer, senza scheda: il comando è in testa a ciascun file 
 Artefatti in `.pio/build/t-eth-lite-esp32s3/`:
 
 - `firmware.bin` — solo applicazione, per l'OTA;
-- `sheltr-esp-merged.bin` — bootloader + partizioni + applicazione, da scrivere a `0x0` (è il file usato
-  dalla pagina di flash).
+- `sheltr-esp-merged.bin` — bootloader + partizioni + applicazione, da scrivere a `0x0`.
 
 ## Struttura del codice
 
@@ -49,6 +48,7 @@ Artefatti in `.pio/build/t-eth-lite-esp32s3/`:
 | `src/web_ui.{h,cpp}` | server HTTP, API REST, autenticazione, OTA |
 | `src/mqtt_bridge.{h,cpp}` | client MQTT locale (discovery HA) e protocollo verso Smart Domo Cerebro |
 | `src/cloud_link.{h,cpp}` | collegamento col gateway del portale: TCP diretto o seriale verso il DR154 |
+| `src/cloud_orders.{h,cpp}` | comandi del portale: le trame di un messaggio, le risposte e i rifiuti |
 | `src/link_codec.{h,cpp}` | incapsulamento dei messaggi per sotto-topic (identico al portale) |
 | `src/link_stream.{h,cpp}` | separa le trame delle schede dai messaggi del portale sulla linea condivisa col DR154 |
 | `src/sequences.{h,cpp}` | sequencer: esecuzione a passi con attese, senza bloccare il loop |
@@ -58,7 +58,7 @@ Artefatti in `.pio/build/t-eth-lite-esp32s3/`:
 | `src/board_io.{h,cpp}` | Cerebro Remote: relè, presenza rete, sonda di temperatura |
 | `src/onboard.{h,cpp}`, `src/onboard_unit.h` | relè e sonda a bordo come schede: on/off, termostato, sola lettura |
 | `src/power.{h,cpp}`, `src/power_watch.h` | rete o batteria, e quando avvisare che manca la corrente |
-| `src/panel.{h,cpp}`, `src/panel_controls.h` | i tre tasti in modalità termostato |
+| `src/panel.{h,cpp}`, `src/panel_controls.h` | i tre tasti e le pagine del display |
 | `src/notifier.{h,cpp}` | coda degli avvisi: al portale, o via email se il portale non c'è |
 | `src/display.{h,cpp}`, `src/display_layout.{h,cpp}` | display SH1106 e disegno delle schermate |
 | `src/zigbee_link.{h,cpp}` | dialogo col coordinatore Zigbee: dispositivi come schede AlgoDomo |
@@ -121,20 +121,9 @@ stanno lì dentro e vanno aggiornati con ogni cambiamento a schermate e tasti. S
 
 La versione si confronta per numero: senza alzarla nessuno si accorge del cambiamento, e lo script si ferma.
 
-## Integrazione continua
-
-`.github/workflows/build.yml`, su GitHub a ogni push su `main`:
-
-1. **test** — `scripts/test.sh`.
-2. **build** e **remote** — compilano i firmware (non il Cerebro Remote S3, che esce solo dal portale) e ne caricano gli
-   artefatti.
-3. **prerelease** — pubblica la release `v<versione>-build.<numero>`. Serve ai gateway **fino alla 0.7.1**, che cercano
-   gli aggiornamenti lì: quando sono tutti alla 0.8.0 si può togliere.
-4. **pages** — ricostruisce la pagina di flash su GitHub Pages.
-5. **release** — sui tag `v*`: allega i binari alla release.
-
-> La prima volta va abilitato GitHub Pages nelle impostazioni del repository
-> (*Settings → Pages → Source: GitHub Actions*).
+Prove e compilazione si fanno tutte **sul computer**: su GitHub non gira niente. Le release e la pagina di flash che
+c'erano lì sono ferme alla 0.9.5: un gateway fino alla 0.7.1, che cerca gli aggiornamenti su GitHub, va aggiornato una
+volta a mano o dal portale via USB.
 
 ## Convenzioni
 

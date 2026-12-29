@@ -3,6 +3,10 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 
+#include <array>
+#include <map>
+
+#include "cloud_orders.h"
 #include "devices.h"
 #include "inputs.h"
 #include "json_utils.h"
@@ -44,6 +48,8 @@ uint32_t g_cloudPublishedRevision = 0;
 constexpr uint32_t CLOUD_HEARTBEAT_MS = 300000;
 uint32_t g_nextCloudHeartbeat = 0;
 uint32_t g_nextCloudStatePublish = 0;
+// Ultimo stato mandato al portale per ogni indirizzo: se non cambia non si rimanda.
+std::map<uint8_t, orders::Frame> g_cloudSent;
 bool g_discoveryPublished = false;
 bool g_cloudConfigPublished = false;
 uint32_t g_localFailures = 0;
@@ -69,8 +75,25 @@ String bridgeStatusTopic() { return cfg::config().mqtt.baseTopic + "/bridge/stat
 // Si parla col portale solo dopo che ci ha riconosciuti come gateway di una casa.
 bool cloudReady() { return g_paired && cloudlink::open(); }
 
-void publishFrameToCloud(const uint8_t *frame) {
-  if (cloudReady()) cloudlink::send("pub", protocol::formatPayload(frame));
+// Trame per il portale, a gruppi che stanno in un messaggio di una riga sola.
+void publishFramesToCloud(const std::vector<orders::Frame> &frames) {
+  if (!cloudReady()) return;
+  constexpr size_t GROUP = 4;
+  String payload;
+  for (size_t i = 0; i < frames.size(); i++) {
+    const orders::Frame &frame = frames[i];
+    if (frame[2] == protocol::CMD_POLL) g_cloudSent[frame[1]] = frame;
+    payload += protocol::formatPayload(frame.data());
+    if (i + 1 < frames.size() && (i + 1) % GROUP != 0) continue;
+    cloudlink::send("pub", payload);
+    payload = "";
+  }
+}
+
+void publishFrameToCloud(const uint8_t *raw) {
+  orders::Frame frame;
+  std::copy(raw, raw + frame.size(), frame.begin());
+  publishFramesToCloud({frame});
 }
 
 void publishLocal(const String &topic, const String &payload, bool retain) {
@@ -498,22 +521,48 @@ void publishCloudConfig() {
   log_i("Configurazione per il portale: %u byte", static_cast<unsigned>(length));
 }
 
+// Una trama per una scheda, un rele' a bordo o un dispositivo Zigbee, con la risposta.
+orders::Reply sendOrder(const orders::Frame &frame, bool again) {
+  orders::Reply reply;
+  const devices::CommandResult result = devices::sendRawFrame(frame.data(), again);
+  reply.ok = result.ok;
+  reply.error = result.error.c_str();
+  reply.answered = result.ok && protocol::extractHex(result.responseHex.c_str(), result.responseHex.length(), reply.frame.data());
+  return reply;
+}
+
+// Chi non ha eseguito un comando, o non risponde piu'. Fra qualche minuto non varrebbe piu':
+// se il portale non c'e' non si tiene da parte.
+void publishRefusal(const orders::Refusal &refusal) {
+  log_w("Indirizzo %u, comando 0x%02X: %s", refusal.address, refusal.command, refusal.error.c_str());
+  if (!refusal.reachable) g_cloudSent.erase(refusal.address);  // quando torna, il suo stato si rimanda
+  JsonDocument doc;
+  doc["type"] = "reply";
+  doc["ok"] = false;
+  doc["address"] = refusal.address;
+  doc["command"] = refusal.command;
+  doc["reachable"] = refusal.reachable;
+  doc["error"] = refusal.error;
+  String event;
+  serializeJson(doc, event);
+  cloudlink::send("event", event, false);
+}
+
+// Comandi del portale. Gli si manda com'e' andata, in un messaggio solo: il comando ripetuto da
+// chi l'ha eseguito e il suo stato. Chi non l'ha eseguito viene detto subito, col motivo: il
+// portale non deve scoprirlo aspettando.
 void handleCloudCommand(const uint8_t *payload, unsigned int length) {
-  uint8_t frame[protocol::FRAME_LEN];
-  if (!protocol::extractAny(payload, length, frame)) {
+  const std::vector<orders::Frame> frames = orders::extract(payload, length);
+  if (frames.empty()) {
     log_w("Payload cloud non valido (%u byte)", length);
     return;
   }
-  const devices::CommandResult result = devices::sendRawFrame(frame);
-  if (!result.ok || !result.responseHex.length()) {
-    log_w("Frame cloud senza risposta: %s", result.error.c_str());
-    return;
-  }
-  uint8_t response[protocol::FRAME_LEN];
-  if (!protocol::extractHex(result.responseHex.c_str(), result.responseHex.length(), response)) {
-    return;
-  }
-  publishFrameToCloud(response);
+  const uint32_t before = devices::stateRevision();
+  const orders::Outcome outcome = orders::run(frames, sendOrder);
+  publishFramesToCloud(outcome.replies);
+  // Lo stato di chi ha risposto il portale l'ha appena avuto: non serve rimandarglieli tutti.
+  if (g_cloudPublishedRevision == before) g_cloudPublishedRevision = devices::stateRevision();
+  for (const orders::Refusal &refusal : outcome.refusals) publishRefusal(refusal);
 }
 
 void onLocalMessage(char *topic, uint8_t *payload, unsigned int length) {
@@ -596,24 +645,30 @@ void handleCloudAction(const uint8_t *payload, unsigned int length) {
   }
 }
 
-// Ripubblica al portale lo stato reale delle schede: interroga il bus (frame 0x40)
-// e manda la risposta sul topic di risposta, che è esattamente ciò che il portale
-// interpreta per aggiornare le card, tenere il dispositivo "online" e inviare le
-// notifiche di cambio stato. Usata sia dall'heartbeat sia dopo un comando locale.
-void pollToCloud(uint8_t address) {
-  uint8_t frame[protocol::FRAME_LEN];
+// Lo stato vero di una scheda (polling 0x40) al portale: e' quello che aggiorna le card, tiene
+// il dispositivo "online" e fa partire le notifiche. `onlyChanged`: se e' come l'ultimo
+// mandato non lo si ripete.
+void pollToCloud(uint8_t address, bool onlyChanged, std::vector<orders::Frame> &out) {
+  orders::Frame frame;
   const uint8_t g[1] = {0};
-  protocol::build(address, protocol::CMD_POLL, g, 0, frame);
-  const devices::CommandResult result = devices::sendRawFrame(frame);
-  if (!result.ok || !result.responseHex.length()) return;
-  uint8_t response[protocol::FRAME_LEN];
-  if (!protocol::extractHex(result.responseHex.c_str(), result.responseHex.length(), response)) return;
-  publishFrameToCloud(response);
+  protocol::build(address, protocol::CMD_POLL, g, 0, frame.data());
+  const auto sent = g_cloudSent.find(address);
+  const bool known = sent != g_cloudSent.end();
+  const orders::Reply reply = sendOrder(frame, known);
+  if (!reply.answered) {
+    // Fino a poco fa rispondeva: il portale lo deve sapere, una volta.
+    if (known) publishRefusal({address, protocol::CMD_POLL, false, reply.error});
+    return;
+  }
+  if (onlyChanged && known && sent->second == reply.frame) return;
+  out.push_back(reply.frame);
 }
 
-void publishCloudBoardStates() {
+void publishCloudBoardStates(bool onlyChanged) {
   if (!cloudReady()) return;
-  for (uint8_t address : cfg::allAddresses()) pollToCloud(address);
+  std::vector<orders::Frame> frames;
+  for (uint8_t address : cfg::allAddresses()) pollToCloud(address, onlyChanged, frames);
+  publishFramesToCloud(frames);
 }
 
 // Ricerca dei moduli dal portale: un indirizzo muto ferma il bus per piu' di un secondo, quindi se
@@ -625,7 +680,9 @@ void scanStep() {
   for (uint8_t known : cfg::allAddresses()) {
     if (known == address) return;
   }
-  pollToCloud(address);
+  std::vector<orders::Frame> found;
+  pollToCloud(address, false, found);
+  publishFramesToCloud(found);
 }
 
 // --- Presentazione al portale ------------------------------------------------
@@ -652,6 +709,8 @@ void sendHello() {
   JsonArray features = root["features"].to<JsonArray>();
   features.add("boards");
   features.add("update");
+  // Piu' trame in un messaggio, e l'esito di ognuna (evento "reply" per chi non ha eseguito).
+  features.add("outcome");
   if (power::available()) features.add("power");
   // Il DR154 sta sul bus delle schede: i testi non devono somigliare alle loro trame.
   if (cloudlink::viaModule() && SHELTR_USR_ON_BUS) root["sharedBus"] = true;
@@ -704,6 +763,9 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
     // nuova o dopo un silenzio (es. il DR154 si e' ricollegato). Il portale riallinea
     // lo stato in silenzio, senza notifiche.
     cloudlink::send("bridge/status", "online");
+    g_cloudSent.clear();
+    // Subito, non al prossimo giro: chi guarda il portale vedrebbe lo stato di prima.
+    g_nextCloudHeartbeat = millis() + (first ? 5000 : 1500);
     // Finche' il portale non ha scritto niente qui, aspetta la nostra configurazione.
     if (!first && current.cloud.settingsRevision == 0) publishCloudConfig();
     if (first) {
@@ -711,7 +773,6 @@ void handleClaimResult(const uint8_t *payload, size_t length) {
       g_cloudConfigPublished = false;
       publishCloudConfig();
       power::publishState();
-      g_nextCloudHeartbeat = millis() + 5000;
     }
     return;
   }
@@ -896,15 +957,14 @@ void loop() {
     const bool cloudStateChanged = devices::stateRevision() != g_cloudPublishedRevision;
     if (cloudStateChanged && static_cast<int32_t>(now - g_nextCloudStatePublish) > 0) {
       g_nextCloudStatePublish = now + 3000;
-      publishCloudBoardStates();
+      publishCloudBoardStates(true);
       // La revisione va allineata DOPO la pubblicazione: il polling che facciamo qui
       // aggiorna a sua volta lo stato interno e, se la leggessimo prima, il cambio si
       // ri-innescherebbe da solo a ogni giro (polling continuo sul bus).
       g_cloudPublishedRevision = devices::stateRevision();
-      g_nextCloudHeartbeat = now + CLOUD_HEARTBEAT_MS;
     } else if (static_cast<int32_t>(now - g_nextCloudHeartbeat) > 0) {
       g_nextCloudHeartbeat = now + CLOUD_HEARTBEAT_MS;
-      publishCloudBoardStates();
+      publishCloudBoardStates(false);
       g_cloudPublishedRevision = devices::stateRevision();
     }
   }
@@ -930,6 +990,13 @@ bool localConnected() { return g_local.connected(); }
 // "Connesso" vuol dire che siamo il gateway di una casa e il portale ci risponde.
 bool cloudConnected() { return g_paired && cloudlink::alive(); }
 
+const char *cloudState() {
+  if (!cfg::config().cloud.enabled) return "off";
+  if (g_paired) return "paired";
+  if (g_pending) return "pending";
+  return g_cloudError.length() ? "denied" : "connecting";
+}
+
 void statusJson(JsonObject out) {
   const cfg::Config &current = cfg::config();
   JsonObject local = out["local"].to<JsonObject>();
@@ -947,14 +1014,7 @@ void statusJson(JsonObject out) {
   JsonObject cloud = out["cloud"].to<JsonObject>();
   cloud["enabled"] = current.cloud.enabled;
   cloud["connected"] = cloudConnected();
-  // Stato per l'interfaccia: off, connecting, pending (in attesa di essere aggiunto
-  // a una casa), paired, denied.
-  const char *state = !current.cloud.enabled          ? "off"
-                      : g_paired                       ? "paired"
-                      : g_pending                      ? "pending"
-                      : g_cloudError.length()          ? "denied"
-                                                       : "connecting";
-  cloud["state"] = state;
+  cloud["state"] = cloudState();
   cloud["code"] = cfg::deviceCode();
   cloud["uid"] = cfg::deviceUid();
   cloud["transport"] = cloudlink::viaModule() ? "usr" : "tcp";

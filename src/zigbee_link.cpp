@@ -6,6 +6,7 @@
 
 #include <driver/gpio.h>
 #include <time.h>
+#include <algorithm>
 #include <deque>
 #include <string>
 #include <vector>
@@ -566,6 +567,11 @@ size_t deviceCount() {
   return count;
 }
 
+size_t missingCount() {
+  return std::count_if(g_devices.begin(), g_devices.end(),
+                       [](const Device &device) { return device.stage == "ready" && !device.online; });
+}
+
 bool joined(Joined &out) {
   const Device *device = g_lastJoined.length() ? find(g_lastJoined) : nullptr;
   if (device == nullptr) return false;
@@ -895,6 +901,7 @@ bool ready() { return false; }
 String state() { return "offline"; }
 uint16_t pairingLeft() { return 0; }
 size_t deviceCount() { return 0; }
+size_t missingCount() { return 0; }
 bool joined(Joined &) { return false; }
 uint32_t joinedAt() { return 0; }
 bool handles(uint8_t) { return false; }

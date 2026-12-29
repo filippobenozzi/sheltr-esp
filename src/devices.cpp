@@ -665,9 +665,13 @@ CommandResult commandThermostat(const String &entityId, bool hasSetpoint, float 
   return result;
 }
 
-CommandResult sendRawFrame(const uint8_t *frame) {
+CommandResult sendRawFrame(const uint8_t *frame, bool again) {
   CommandResult result;
   SheltrBus::Result busResult = Bus.sendRaw(frame, true, nullptr);
+  for (uint8_t left = again ? cfg::config().bus.retries : 0; left > 0 && !busResult.ok && busResult.retryable; left--) {
+    delay(120);
+    busResult = Bus.sendRaw(frame, true, nullptr);
+  }
   result.requestHex = busResult.requestHex;
   result.responseHex = busResult.responseHex;
   result.ok = busResult.ok;

@@ -345,6 +345,8 @@
   .kv dd { margin: 0; font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
   hr { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
 
+  .display-group { margin: 0.75rem 0 0.25rem; }
+  .display-group:first-child { margin-top: 0; }
   .toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 28rem); padding: 0.875rem 1rem; background: var(--ok-bg); color: var(--text); border-left: 3px solid var(--ok); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); z-index: 60; display: none; }
   .toast.error { background: var(--error-bg); border-color: var(--off); }
   .toast.show { display: block; }
@@ -624,17 +626,17 @@
             <label id="label-display">Il display mostra</label>
             <div class="seg" id="cfg-display-mode" role="group" aria-labelledby="label-display">
               <button data-value="info">Rete e indirizzo</button>
-              <button data-value="thermostat">Termostato</button>
+              <button data-value="pages">Pagine a scelta</button>
             </div>
           </div>
-          <div id="display-thermostat" class="hidden">
-            <div class="field"><label id="label-display-pages">Termostati, uno per pagina</label><div id="cfg-display-pages" role="group" aria-labelledby="label-display-pages"></div></div>
+          <div id="display-choice" class="hidden">
+            <div class="field"><label id="label-display-pages">Una pagina per ognuno, più quella con le informazioni</label><div id="cfg-display-pages" role="group" aria-labelledby="label-display-pages"></div></div>
           </div>
           <h3>Cosa fanno i tre tasti</h3>
           <dl class="keys">
-            <div class="key-thermostat"><dt>Sinistro e destro</dt><dd>Abbassano e alzano la temperatura</dd></div>
-            <div class="key-thermostat"><dt>Centrale</dt><dd>Accende e spegne</dd></div>
-            <div id="display-turn"><dt>Sinistro e destro insieme</dt><dd>Cambiano pagina</dd></div>
+            <div class="key-pages"><dt>Centrale</dt><dd>Accende e spegne il termostato o la presa che si guarda</dd></div>
+            <div class="key-pages"><dt>Sinistro e destro</dt><dd>Sui termostati abbassano e alzano la temperatura, sulle altre pagine tornano indietro e vanno avanti</dd></div>
+            <div class="key-pages"><dt>Sinistro e destro insieme</dt><dd>Passano sempre alla pagina dopo</dd></div>
             <div class="key-inputs"><dt>Un tocco</dt><dd>Avvia la sequenza scelta qui sotto, in Ingressi</dd></div>
             <div><dt>Centrale, tenuto premuto</dt><dd>Conto da 10 a 0 e pairing Zigbee: il display mostra il dispositivo trovato e il suo indirizzo. Lasciandolo prima si vedono rete e IP</dd></div>
             <div><dt>Tutti e tre, per 10 secondi</dt><dd>Riavviano il gateway</dd></div>
@@ -1319,8 +1321,8 @@
       $("zb-dot").className.replace("dot", "").trim());
     show("sum-boards", count(config.boards || [], "scheda", "schede", "Nessuna scheda"));
     const inputs = (config.inputs || []).filter((item) => item.enabled && !(item.gpio < 0 && hasFeature("fixedPins")));
-    show("sum-display", hasFeature("display") ? segValue("cfg-display-mode") === "thermostat"
-      ? count(displayPages(), "termostato", "termostati", "Termostato") : "Rete e indirizzo"
+    show("sum-display", hasFeature("display") ? segValue("cfg-display-mode") === "pages"
+      ? count(displayPages(), "pagina", "pagine", "Pagine a scelta") + (displayPages().length ? " e informazioni" : "") : "Rete e indirizzo"
       : count(inputs, "ingresso in uso", "ingressi in uso", "Nessun ingresso in uso"));
     show("sum-sequences", count(config.sequences || [], "sequenza", "sequenze", "Nessuna"));
     show("sum-colors", count((state.status && state.status.rooms) || [], "stanza", "stanze", "Nessuna stanza"));
@@ -2380,18 +2382,25 @@
       board.fixedSetpoint ? String(board.fixedSetpoint) : "", (value) => { board.fixedSetpoint = value ? Number(value) : null; }));
   }
 
-  // I termostati fra cui scegliere quello del display (le sonde non si comandano).
+  // Che cosa si puo' vedere sul display: termostati, tutto cio' che si accende e si spegne, sonde.
+  const DISPLAY_GROUPS = [
+    ["Termostati", (board) => board.kind === "thermostat" && !isProbeBoard(board)],
+    ["Prese, luci e relè", (board) => board.kind === "light"],
+    ["Sonde di temperatura", (board) => board.kind === "thermostat" && isProbeBoard(board)],
+  ];
   const displayTicks = () => [...$("cfg-display-pages").querySelectorAll("input")];
   const displayPages = () => displayTicks().filter((tick) => tick.checked).map((tick) => tick.value);
 
   function renderDisplayChoice() {
     const container = $("cfg-display-pages");
     const display = (state.config && state.config.display) || {};
-    const current = displayTicks().length ? displayPages() : display.thermostats || [];
+    const current = displayTicks().length ? displayPages() : display.pages || [];
     container.innerHTML = "";
-    for (const board of (state.config && state.config.boards) || []) {
-      if (board.kind !== "thermostat" || isProbeBoard(board)) continue;
-      for (const channel of board.channels || []) {
+    const boards = (state.config && state.config.boards) || [];
+    for (const [title, fits] of DISPLAY_GROUPS) {
+      const channels = boards.filter(fits).flatMap((board) => (board.channels || []).map((channel) => [board, channel]));
+      if (channels.length) container.appendChild(el("p", "muted display-group", title));
+      for (const [board, channel] of channels) {
         const row = el("div", "switch");
         const tick = document.createElement("input");
         tick.type = "checkbox";
@@ -2409,19 +2418,18 @@
         container.appendChild(row);
       }
     }
-    if (!displayTicks().length) container.appendChild(el("p", "muted", "Nessun termostato: aggiungilo fra le schede"));
+    if (!displayTicks().length) container.appendChild(el("p", "muted", "Niente da mostrare: aggiungi una scheda o un dispositivo Zigbee"));
     updateDisplayChoice();
   }
 
   function updateDisplayChoice() {
-    const chosen = segValue("cfg-display-mode") === "thermostat";
+    const chosen = segValue("cfg-display-mode") === "pages";
     const ticks = displayTicks();
     if (chosen && ticks.length && !displayPages().length) ticks[0].checked = true;
-    $("display-thermostat").classList.toggle("hidden", !chosen);
+    $("display-choice").classList.toggle("hidden", !chosen);
     const active = chosen && displayPages().length > 0;
-    for (const row of document.querySelectorAll(".key-thermostat")) row.classList.toggle("hidden", !active);
+    for (const row of document.querySelectorAll(".key-pages")) row.classList.toggle("hidden", !active);
     for (const row of document.querySelectorAll(".key-inputs")) row.classList.toggle("hidden", active);
-    $("display-turn").classList.toggle("hidden", !active || displayPages().length < 2);
   }
 
   const BOARD_KINDS = { light: "Luci", shutter: "Tapparelle", dimmer: "Dimmer", thermostat: "Termostato" };
@@ -2489,7 +2497,7 @@
     $("cfg-power-battery").checked = Boolean(power.battery);
     $("cfg-power-notify").checked = power.notify !== false;
     const display = config.display || {};
-    setSeg("cfg-display-mode", display.showThermostat ? "thermostat" : "info");
+    setSeg("cfg-display-mode", display.showPages ? "pages" : "info");
     $("cfg-display-pages").innerHTML = "";
     const onboard = config.onboard || {};
     setSeg("cfg-relay1", onboard.relay1 || "off");
@@ -2631,7 +2639,7 @@
       box.appendChild(head);
       container.appendChild(box);
       if (live.panel) {
-        head.appendChild(el("span", "muted", "comanda il termostato sul display"));
+        head.appendChild(el("span", "muted", "serve alle pagine del display"));
         return;
       }
       const toggle = (parent, label, checked, onChange) => {
@@ -2825,8 +2833,8 @@
       inputs: config.inputs || [],
       power: { battery: $("cfg-power-battery").checked, notify: $("cfg-power-notify").checked },
       display: {
-        showThermostat: segValue("cfg-display-mode") === "thermostat",
-        thermostats: displayPages(),
+        showPages: segValue("cfg-display-mode") === "pages",
+        pages: displayPages(),
       },
       onboard: {
         relay1: segValue("cfg-relay1") || "off",
@@ -3088,11 +3096,11 @@
     const config = state.config || {};
     const links = [];
     const display = config.display || {};
-    const pages = display.showThermostat ? display.thermostats || [] : [];
+    const pages = display.showPages ? display.pages || [] : [];
     if (pages.some((id) => channelOf(boards, id))) {
       links.push(["Display", pages.every((id) => channelOf(boards, id))
-        ? "mostra questo termostato: tornerà alla schermata di rete, e i tre tasti torneranno ingressi."
-        : "la pagina di questo termostato viene tolta, le altre restano."]);
+        ? "ha solo questa pagina: tornerà alla schermata di rete, e i tre tasti torneranno ingressi."
+        : "la sua pagina viene tolta, le altre restano."]);
     }
     for (const sequence of config.sequences || []) {
       const name = "Sequenza «" + (sequence.name || sequence.id) + "»";
@@ -3179,9 +3187,9 @@
   function dropBoardLinks(boards) {
     const config = state.config;
     const display = config.display || {};
-    const pages = display.thermostats || [];
-    display.thermostats = pages.filter((id) => !channelOf(boards, id));
-    if (pages.length && !display.thermostats.length) display.showThermostat = false;
+    const pages = display.pages || [];
+    display.pages = pages.filter((id) => !channelOf(boards, id));
+    if (pages.length && !display.pages.length) display.showPages = false;
     const shown = displayPages();
     if (shown.length && shown.every((id) => channelOf(boards, id))) setSeg("cfg-display-mode", "info");
     for (const tick of displayTicks()) if (channelOf(boards, tick.value)) tick.checked = false;

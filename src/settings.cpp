@@ -834,10 +834,10 @@ std::vector<String> dropBoardLinks(const String &boardId) {
     }
     return false;
   };
-  std::vector<String> &shown = g_config.display.thermostats;
+  std::vector<String> &shown = g_config.display.pages;
   const size_t before = shown.size();
   shown.erase(std::remove_if(shown.begin(), shown.end(), mine), shown.end());
-  if (shown.empty() && before > 0) g_config.display.showThermostat = false;
+  if (shown.empty() && before > 0) g_config.display.showPages = false;
   std::vector<String> touched;
   for (Sequence &sequence : g_config.sequences) {
     bool changed = false;
@@ -1175,14 +1175,16 @@ bool applyJson(JsonObjectConst input, String &error) {
 
   if (input["display"].is<JsonObjectConst>()) {
     JsonObjectConst display = input["display"];
-    next.display.showThermostat = toBool(display["showThermostat"], next.display.showThermostat);
-    std::vector<String> &shown = next.display.thermostats;
+    // Fino alla 0.9.5 c'erano solo i termostati, con altri nomi.
+    next.display.showPages = toBool(display["showPages"], toBool(display["showThermostat"], next.display.showPages));
+    std::vector<String> &shown = next.display.pages;
     const auto show = [&shown](const String &id) {
       if (id.length() && shown.size() < 16 && std::find(shown.begin(), shown.end(), id) == shown.end()) shown.push_back(id);
     };
-    if (display["thermostats"].is<JsonArrayConst>()) {
+    const char *list = display["pages"].is<JsonArrayConst>() ? "pages" : "thermostats";
+    if (display[list].is<JsonArrayConst>()) {
       shown.clear();
-      for (JsonVariantConst id : display["thermostats"].as<JsonArrayConst>()) show(toText(id, ""));
+      for (JsonVariantConst id : display[list].as<JsonArrayConst>()) show(toText(id, ""));
     } else if (display["thermostat"].is<const char *>()) {  // fino alla 0.9.2 era uno solo
       shown.clear();
       show(toText(display["thermostat"], ""));
@@ -1349,9 +1351,9 @@ void toJson(JsonObject out, bool includeSecrets) {
   power["notify"] = current.power.notify;
 
   JsonObject display = out["display"].to<JsonObject>();
-  display["showThermostat"] = current.display.showThermostat;
-  JsonArray shown = display["thermostats"].to<JsonArray>();
-  for (const String &id : current.display.thermostats) shown.add(id);
+  display["showPages"] = current.display.showPages;
+  JsonArray shown = display["pages"].to<JsonArray>();
+  for (const String &id : current.display.pages) shown.add(id);
 
   JsonObject onboard = out["onboard"].to<JsonObject>();
   onboard["relay1"] = current.onboard.relays[0];

@@ -97,12 +97,12 @@ def pages(version, date):
 
     yield f'''<h2>I tre tasti</h2>
 <p>Stanno sotto il display. Che cosa fanno dipende da che cosa mostra: si sceglie nella pagina del gateway, in <b>Configurazione → Display e tasti</b>.</p>
-<h4>Quando il display mostra un termostato</h4>
-<table>{key_row("s", "Abbassa", "Mezzo grado a ogni tocco. Tenendolo premuto scorre.")}
-{key_row("c", "Accende e spegne", "Un tocco breve.")}
-{key_row("d", "Alza", "Mezzo grado a ogni tocco. Tenendolo premuto scorre.")}
-{key_row("sd", "Cambia termostato", "Se ce n’è più di uno, ognuno ha la sua pagina.")}</table>
-<h4>Quando il display mostra la rete</h4>
+<h4>Con le pagine a scelta</h4>
+<table>{key_row("c", "Accende e spegne", "Il termostato, la presa, la luce o il relè della pagina.")}
+{key_row("s", "Abbassa, o pagina prima", "Sui termostati mezzo grado a ogni tocco, e tenendolo premuto scorre. Sulle altre pagine torna indietro.")}
+{key_row("d", "Alza, o pagina dopo", "Sui termostati mezzo grado a ogni tocco. Sulle altre pagine va avanti.")}
+{key_row("sd", "Pagina dopo", "Insieme, da qualunque pagina.")}</table>
+<h4>Quando il display mostra solo la rete</h4>
 <table>{key_row("", "Avviano una sequenza", "Un tocco avvia quella scelta per il tasto in Configurazione → Display e tasti: destro ingresso 3, centrale ingresso 4, sinistro ingresso 5.")}</table>
 <h4>Sempre</h4>
 <table>{key_row("c", "Tenuto premuto: pairing Zigbee", "Il display conta da 10 a 0. Lasciandolo prima mostra rete e indirizzo.")}
@@ -117,12 +117,19 @@ def pages(version, date):
 {legend("Giorno e ora", "Nome del WiFi", "<b>Indirizzo IP</b>: si apre dal browser", "Nome, utile al posto dell’IP", "Dispositivi Zigbee abbinati", "Corrente: rete, batteria o USB", "Temperatura della sonda")}'''
 
     yield f'''<h2>Il termostato</h2>
-<p>In <b>Configurazione → Display e tasti</b> scegli <b>Termostato</b> e spunta quelli da comandare: Zigbee, sul bus, o i relè a bordo.</p>
+<p>In <b>Configurazione → Display e tasti</b> scegli <b>Pagine a scelta</b> e spunta i termostati da comandare: Zigbee, sul bus, o i relè a bordo.</p>
 {annotated("termostato-pagine", [("s", 4, -1), ("d", 4, 128), ("s", 22, 28), ("d", 24, 126), ("s", 41, 22), ("d", 47, 127), ("s", 60, 0), ("d", 60, 128)])}
 {legend("Nome", "Giorno e ora", "<b>Temperatura</b> della stanza", "<b>Fiamma</b>: riscalda. <b>Fiocco di neve</b>: raffresca. Niente: è in pausa", "Temperatura scelta", "− e + ricordano i tasti", "Indirizzo IP del gateway", "Pagine: quella piena è quella che guardi")}
-<h3 class="gap">Più termostati</h3>
+<h3 class="gap">Cambiare pagina</h3>
 <div class="two">{screen("termostato-pagine")}{screen("termostato-seconda")}</div>
-<p class="keyline">{keys("sd")}<span>Premi <b>sinistro e destro insieme</b> per passare al termostato dopo. Dall’ultimo si torna al primo.</span></p>'''
+<p class="keyline">{keys("sd")}<span>Premi <b>sinistro e destro insieme</b> per passare alla pagina dopo. Dall’ultima si torna alla prima.</span></p>'''
+
+    yield f'''<h2>Prese, sonde e informazioni</h2>
+<p>Si scelgono nello stesso elenco dei termostati. Dove in basso ci sono <b>‹</b> e <b>›</b>, il tasto sinistro torna alla pagina prima e il destro va a quella dopo.</p>
+<div class="step wide">{screen("presa-accesa")}<div><h3>Presa, luce o relè</h3><p>Un tocco del tasto <b>centrale</b> accende e spegne. Il comando parte subito.</p></div></div>
+<div class="step wide">{screen("presa-spenta")}<div><h3>Spenta</h3><p>Se in basso c’è scritto <b>Non collegato</b> la presa non si sente: controlla che abbia corrente e che non sia troppo lontana.</p></div></div>
+<div class="step wide">{screen("sonda")}<div><h3>Sonda di temperatura</h3><p>Quella sulla scheda o una Zigbee. Si legge soltanto: il tasto centrale non fa niente.</p></div></div>
+<div class="step wide">{screen("informazioni")}<div><h3>Informazioni</h3><p>È sempre l’ultima pagina: rete, indirizzo IP, collegamento al portale, dispositivi Zigbee, corrente e versione del firmware.</p></div></div>'''
 
     yield f'''<h2>Regolare la temperatura</h2>
 <div class="step wide">{screen("termostato-invio")}<div><h3>Parte dopo 3 secondi</h3><p>Finché tocchi i tasti in basso c’è scritto <b>Invio tra poco</b>: il comando parte una volta sola, quando hai finito. Si va da 5 a 30 °C.</p></div></div>
@@ -130,8 +137,8 @@ def pages(version, date):
 <div class="step wide">{screen("termostato-nascosto")}<div><h3>Temperatura nascosta</h3><p>Se in Configurazione la temperatura è nascosta, dal display si può solo accendere e spegnere.</p></div></div>
 <h4>Avvisi nella riga in basso</h4>
 <table class="plain"><tr><td><b>Invio tra poco</b></td><td>Aspetta che tu finisca di regolare.</td></tr>
-<tr><td><b>Non risponde</b></td><td>Il comando non è arrivato: riprova. Se succede ancora, controlla corrente o pile del termostato.</td></tr>
-<tr><td><b>Non collegato</b></td><td>Il termostato non si sente più: è spento o troppo lontano.</td></tr>
+<tr><td><b>Non risponde</b></td><td>Il comando non è arrivato: riprova. Se succede ancora, controlla corrente o pile.</td></tr>
+<tr><td><b>Non collegato</b></td><td>Il dispositivo non si sente più: è spento o troppo lontano.</td></tr>
 <tr><td><b>Pila a sinistra</b></td><td>Manca la corrente: il gateway va a batteria.</td></tr></table>'''
 
     yield f'''<h2>Aggiungere un dispositivo Zigbee</h2>
@@ -147,9 +154,9 @@ def pages(version, date):
 {small("pairing-sconosciuto", "Non riconosciuto", "Se è a batteria, sveglialo e premi Riprova nella pagina. Alcuni modelli non sono supportati.")}
 {small("pairing-niente", "Nessun dispositivo", "Riportalo alle impostazioni di fabbrica e riprova a meno di un metro.")}</div>
 <h4>Che cosa diventa</h4>
-<table class="plain"><tr><td><b>Presa</b></td><td>Un interruttore on / off, con il suo indirizzo. Una multipresa ha un canale per ogni presa.</td></tr>
+<table class="plain"><tr><td><b>Presa</b></td><td>Un interruttore on / off, che si può mettere anche sul display. Una multipresa ha un canale per ogni presa.</td></tr>
 <tr><td><b>Luce, relè</b></td><td>Un interruttore on / off.</td></tr><tr><td><b>Luce regolabile</b></td><td>Un dimmer.</td></tr><tr><td><b>Tapparella</b></td><td>Su, giù e stop.</td></tr>
-<tr><td><b>Termostato, valvola</b></td><td>Un termostato, che si può mettere anche sul display.</td></tr><tr><td><b>Sensore di temperatura</b></td><td>Una sonda, solo da leggere.</td></tr></table>
+<tr><td><b>Termostato, valvola</b></td><td>Un termostato, che si può mettere anche sul display.</td></tr><tr><td><b>Sensore di temperatura</b></td><td>Una sonda, solo da leggere, anche sul display.</td></tr></table>
 <h4>Gli indirizzi</h4>
 <p>Ogni dispositivo prende da solo il primo indirizzo libero a partire da <b>200</b>. Relè e sonda a bordo usano <b>251</b>, <b>252</b> e <b>253</b>. Se rifai il pairing di un dispositivo senza averlo rimosso, ritrova il suo.</p>'''
 

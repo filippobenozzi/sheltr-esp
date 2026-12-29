@@ -24,6 +24,7 @@ bool ready();
 String state();             // offline | starting | ready | failed
 uint16_t pairingLeft();     // secondi rimasti di pairing, 0 = rete chiusa
 size_t deviceCount();       // dispositivi riconosciuti
+size_t missingCount();      // quanti di questi non sono raggiungibili
 
 // Ultimo dispositivo agganciato nel pairing in corso, o nell'ultimo fatto.
 struct Joined {

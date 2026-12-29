@@ -110,7 +110,8 @@ class FixedSnapshot {
 };
 
 // Inoltra un frame grezzo sul bus (bridge Smart Domo Cerebro / API avanzata).
-CommandResult sendRawFrame(const uint8_t *frame);
+// `again`: se nessuno risponde si riprova, come per i comandi dati da qui.
+CommandResult sendRawFrame(const uint8_t *frame, bool again = false);
 
 // Enumerazione entità
 std::vector<Entity> entities(const String &kind);

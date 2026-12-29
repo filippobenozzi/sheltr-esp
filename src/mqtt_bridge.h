@@ -38,6 +38,8 @@ void publishConfig();
 
 bool localConnected();
 bool cloudConnected();
+// off, connecting, pending (in attesa di essere aggiunto a una casa), paired, denied.
+const char *cloudState();
 void statusJson(JsonObject out);
 
 }  // namespace mqtt

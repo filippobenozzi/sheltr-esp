@@ -48,14 +48,14 @@ int main() {
   show("hotspot", hotspot);
 
   View room = network;
-  room.thermostat = true;
+  room.screen = Screen::Thermostat;
   room.name = "Soggiorno";
   room.hasRoom = true;
   room.room = 20.3f;
   room.setpoint = 21.0f;
   room.running = true;
   show("termostato", room);
-  room.pages = 2;
+  room.pages = 5;
   show("termostato-pagine", room);
   View second = room;
   second.page = 1;
@@ -64,7 +64,6 @@ int main() {
   second.setpoint = 18.5f;
   second.running = false;
   show("termostato-seconda", second);
-  room.pages = 1;
   View other = room;
   other.pending = true;
   other.setpoint = 22.5f;
@@ -75,6 +74,28 @@ int main() {
   other = room;
   other.locked = true;
   show("termostato-nascosto", other);
+
+  View plug = room;
+  plug.screen = Screen::Switch;
+  plug.page = 2;
+  plug.name = "Presa lampada";
+  plug.on = true;
+  show("presa-accesa", plug);
+  plug.on = false;
+  show("presa-spenta", plug);
+  View probe = room;
+  probe.screen = Screen::Probe;
+  probe.page = 3;
+  probe.name = "Sonda";
+  probe.room = 21.4f;
+  show("sonda", probe);
+  View info = network;
+  info.screen = Screen::Info;
+  info.pages = 5;
+  info.page = 4;
+  info.cloud = "paired";
+  info.firmware = "0.9.6";
+  show("informazioni", info);
 
   View count = room;
   count.countdown = 7;

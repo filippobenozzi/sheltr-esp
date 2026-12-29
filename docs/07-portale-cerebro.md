@@ -112,16 +112,34 @@ una finta trama potrebbe comparire. Il gateway lo chiede anche al portale (`"sha
 | `claimed` | portale → dispositivo | abbinato (id e nome della casa, chiave la prima volta), in attesa, oppure rifiutato |
 | `ping` / `ack` | entrambe | presenza della linea / conferma di ricezione |
 | `config` | dispositivo → portale | JSON con schede, canali, stanze, sequenze, ingressi, batteria e revisione delle impostazioni |
-| `cmd` | portale → dispositivo | frame protocollo 1.6 (binario o esadecimale) |
+| `cmd` | portale → dispositivo | frame protocollo 1.6 (binari o esadecimali), anche più di uno: di solito il comando e il polling che ne legge l'esito |
 | `settings` | portale → dispositivo | JSON con `revision`, `boards` (coi canali), `sequences`, `inputs`, `roomColors`, `power` e `pollIntervalSec`; parte solo se il gateway è rimasto indietro |
-| `pub` | dispositivo → portale | frame di risposta letto dal bus |
-| `event` | dispositivo → portale | scatto di un ingresso, corrente mancata o tornata, avanzamento di un aggiornamento (`"type": "update"`) |
+| `pub` | dispositivo → portale | frame di risposta di schede, relè a bordo e dispositivi Zigbee, anche più di uno |
+| `event` | dispositivo → portale | scatto di un ingresso, corrente mancata o tornata, avanzamento di un aggiornamento (`"type": "update"`), comando non eseguito (`"type": "reply"`) |
 | `action` | portale → dispositivo | azioni immediate: `sequence.run`, `sequence.stop`, `board.remove` (`id`), `bus.scan` (`from`, `to`: chi risponde torna come `pub`), `firmware.update` |
 | `bridge/status` | dispositivo → portale | `online` dopo ogni abbinamento confermato (l'uscita la rileva il portale dalla connessione) |
 
 `features` dice al portale cosa può fare da lì: `boards` (scrivere e cercare le schede), `power` (batteria e avviso),
-`update` (aggiornare il firmware). Con un
+`update` (aggiornare il firmware), `outcome` (più trame in un messaggio, ed esito dei comandi). Con un
 firmware precedente alla 0.7.0 il portale continua a mandare solo le impostazioni dei canali, in `channels`.
+
+### Com'è andato un comando
+
+Vale allo stesso modo per le schede sul bus, i relè a bordo e i dispositivi Zigbee (dalla 0.9.6):
+
+- **eseguito**: in un solo `pub` tornano il comando ripetuto da chi l'ha eseguito e il suo stato (polling);
+- **non eseguito**: il gateway ha già riprovato da solo e lo dice subito, col motivo:
+
+```json
+{ "type": "reply", "ok": false, "address": 201, "command": 81, "reachable": false,
+  "error": "dispositivo Zigbee non raggiungibile" }
+```
+
+`reachable` è falso se non ha risposto nemmeno al polling: nel portale il modulo risulta «non risponde» senza aspettare
+le verifiche. Lo stesso messaggio, con `command` 64 (polling), parte quando un modulo smette di rispondere.
+
+Gli stati si mandano quando cambiano, e tutti ogni 5 minuti o dopo un nuovo collegamento. Attraverso un DR154 ogni messaggio
+aspetta la conferma dell'altro capo, quindi quelli in coda partono insieme finché stanno in una riga.
 
 Il payload di configurazione:
 

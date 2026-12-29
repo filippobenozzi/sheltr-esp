@@ -1,12 +1,14 @@
 #pragma once
 
-// I tre tasti del Cerebro Remote in modalita' termostato: da pressioni a comandi. Non dipende
+// I tre tasti del Cerebro Remote quando il display mostra le pagine: da pressioni a comandi. Non dipende
 // da Arduino: si prova sull'host (test/panel_host_test.cpp).
 //
 //   sinistra  -0,5 °C        centro  accende e spegne        destra  +0,5 °C
 //
-// I due esterni insieme cambiano pagina, se sul display c'e' piu' di un termostato; tenendone
-// premuto uno, ogni tocco dell'altro ne passa una.
+// I due esterni insieme passano alla pagina dopo, qualunque cosa mostri il display; tenendone
+// premuto uno, ogni tocco dell'altro ne passa una. Dove non c'e' una temperatura da regolare
+// (prese, sonde, informazioni) basta uno solo: - torna indietro, + va avanti. Vale quando lo si
+// lascia: premuto potrebbe essere l'inizio dei due insieme.
 //
 // Tenendo premuto - o + si scorre veloci. Come nell'interfaccia web il valore parte dopo tre
 // secondi di pausa, cosi' una regolazione di 3 gradi manda un comando solo.
@@ -25,7 +27,8 @@ class Controls {
     bool minus = false;
     bool power = false;
     bool plus = false;
-    bool locked = false;   // la temperatura non si cambia: - e + servono solo per le pagine
+    bool locked = false;   // nessuna temperatura da cambiare: - e + servono solo per le pagine
+    bool passive = false;  // niente da accendere: quello centrale serve solo tenuto premuto
     bool pairing = false;  // il pairing si puo' aprire
     bool covered = false;  // il display mostra il pairing
   };
@@ -66,7 +69,7 @@ class Controls {
           pending_ = pendingBefore_;
           value_ = valueBefore_;
         }
-        turn_ = !power_.down();
+        turn_ = power_.down() ? 0 : 1;
         closeInfo();
       }
       stepped_ = false;
@@ -76,7 +79,9 @@ class Controls {
       closeInfo();  // il primo tocco chiude soltanto
       minus_.ignore();
       plus_.ignore();
-    } else if (minus_.fires(minus, now) != plus_.fires(plus, now) && !raw.locked) {
+    } else if (raw.locked) {
+      if (minus_.tapped() != plus_.tapped() && !power_.down()) turn_ = plus_.tapped() ? 1 : -1;
+    } else if (minus_.fires(minus, now) != plus_.fires(plus, now)) {
       stepped_ = true;
       pendingBefore_ = pending_;
       valueBefore_ = value_;
@@ -108,7 +113,7 @@ class Controls {
         close_ = true;
       } else if (info(now)) {
         closeInfo();
-      } else {
+      } else if (!raw.passive) {
         order_ = Order();
         order_.ready = true;
         order_.power = isOn ? 0 : 1;
@@ -124,7 +129,7 @@ class Controls {
     if (pending_ && static_cast<int32_t>(now - sendAt_) >= 0) sendNow();
   }
 
-  // La regolazione in attesa parte subito: si sta passando a un altro termostato.
+  // La regolazione in attesa parte subito: si sta passando a un'altra pagina.
   void sendNow() {
     if (!pending_) return;
     order_ = Order();
@@ -134,8 +139,13 @@ class Controls {
     pending_ = false;
   }
 
-  // true una volta sola: va cambiata pagina, va aperto il pairing, va chiuso.
-  bool takeTurn() { return taken(turn_); }
+  // Una volta sola: di quante pagine spostarsi (-1, 0, 1).
+  int takeTurn() {
+    const int turn = turn_;
+    turn_ = 0;
+    return turn;
+  }
+  // true una volta sola: va aperto il pairing, va chiuso.
   bool takePair() { return taken(pair_); }
   bool takeClose() { return taken(close_); }
 
@@ -176,6 +186,7 @@ class Controls {
       down_ = raw_;
       if (!down_) {
         released_ = true;
+        clean_ = !ignored_;
         ignored_ = false;
         return false;
       }
@@ -195,6 +206,8 @@ class Controls {
     bool ignored() const { return ignored_; }
     bool down() const { return down_; }
     bool released() const { return released_; }
+    // Appena lasciato, e la pressione non era gia' servita ad altro.
+    bool tapped() const { return released_ && clean_; }
     uint32_t since() const { return since_; }
 
    private:
@@ -202,6 +215,7 @@ class Controls {
     bool down_ = false;
     bool released_ = false;
     bool ignored_ = false;
+    bool clean_ = false;
     uint32_t changedAt_ = 0;
     uint32_t since_ = 0;
     uint32_t repeatAt_ = 0;
@@ -225,7 +239,7 @@ class Controls {
   bool stepped_ = false;  // il tasto ancora premuto ha appena cambiato la temperatura
   bool pendingBefore_ = false;
   float valueBefore_ = 0;
-  bool turn_ = false;
+  int turn_ = 0;
   bool longPress_ = false;
   bool counting_ = false;
   bool pair_ = false;

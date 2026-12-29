@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
 
   View thermostat = view;
   thermostat.battery = false;
-  thermostat.thermostat = true;
+  thermostat.screen = Screen::Thermostat;
   thermostat.name = "Soggiorno";
   thermostat.hasRoom = true;
   thermostat.room = 21.3f;
@@ -224,6 +224,69 @@ int main(int argc, char **argv) {
     draw(other, first);
     save(folder, "6f-dodici-pagine", first);
   }
+  {
+    // Presa, sonda e informazioni: le altre pagine.
+    View plug = thermostat;
+    plug.screen = Screen::Switch;
+    plug.name = "Presa lampada";
+    plug.pages = 4;
+    plug.page = 1;
+    Canvas on, off, unknown, probe, info, next;
+    draw(plug, on);
+    save(folder, "13-presa-accesa", on);
+    plug.on = false;
+    draw(plug, off);
+    save(folder, "13b-presa-spenta", off);
+    plug.known = false;
+    plug.reachable = false;
+    draw(plug, unknown);
+    save(folder, "13c-presa-scollegata", unknown);
+    check("presa: accesa, spenta e non collegata si distinguono",
+          memcmp(&on, &off, sizeof(on)) != 0 && memcmp(&off, &unknown, sizeof(on)) != 0 && !pageEmpty(on, 2) && !pageEmpty(off, 2));
+
+    View sensor = thermostat;
+    sensor.screen = Screen::Probe;
+    sensor.name = "Sonda esterna";
+    sensor.room = -10.5f;
+    sensor.pages = 4;
+    sensor.page = 2;
+    draw(sensor, probe);
+    save(folder, "14-sonda", probe);
+    sensor.setpoint = 28;
+    sensor.on = false;
+    draw(sensor, next);
+    check("sonda: solo la temperatura", memcmp(&probe, &next, sizeof(probe)) == 0 && !pageEmpty(probe, 2));
+
+    View details = view;
+    details.screen = Screen::Info;
+    details.pages = 4;
+    details.page = 3;
+    details.cloud = "paired";
+    details.cloudCode = "ESP-05FEB0";
+    details.firmware = "0.9.6";
+    draw(details, info);
+    save(folder, "15-informazioni", info);
+    bool lines = true;
+    for (size_t page = 0; page < PAGES; page++) lines = lines && !pageEmpty(info, page);
+    details.missing = 1;
+    draw(details, next);
+    for (size_t page = 0; page < PAGES; page++) {
+      lines = lines && (memcmp(info.pages[page], next.pages[page], WIDTH) != 0) == (page == 5);
+    }
+    check("informazioni: una riga per cosa", lines);
+    details.cloud = "pending";
+    details.hotspot = true;
+    details.ssid = "Cerebro-FEB0";
+    details.password = "cerebro1234";
+    details.ip = "192.168.4.1";
+    details.battery = true;
+    draw(details, info);
+    save(folder, "15b-informazioni-hotspot", info);
+    details.tick = 1;
+    draw(details, next);
+    save(folder, "15c-informazioni-codice", next);
+    check("da aggiungere al portale: si alterna il codice", memcmp(info.pages[4], next.pages[4], WIDTH) != 0);
+  }
   thermostat.name = "Termostato camera da letto";
   thermostat.room = -8.6f;
   thermostat.pending = true;
@@ -290,16 +353,20 @@ int main(int argc, char **argv) {
   wild.temperature = -12345.6f;
   wild.name = std::string(300, '\xC3');
   wild.hasRoom = true;
-  for (unsigned tick = 0; tick < 80; tick++) {
+  for (unsigned tick = 0; tick < 240; tick++) {
     wild.tick = tick;
-    wild.thermostat = tick >= 40;
+    wild.screen = static_cast<Screen>(tick / 10 % 5);
+    wild.known = tick % 4;
+    wild.cloud = tick % 2 ? "pending" : std::string(300, 'c');
+    wild.cloudCode = wild.firmware = wild.password = std::string(300, 'k');
+    wild.missing = tick % 3 ? 4000000000u : 1;
     wild.room = tick % 3 ? 99.9f : -99.9f;
     wild.setpoint = tick % 2 ? 1e30f : -1e30f;
     wild.hotspot = tick % 2;
     wild.running = tick % 5;
     wild.page = tick % 7 ? tick : 4000000000u;
     wild.pages = tick % 3 ? tick / 4 : 4000000000u;
-    wild.pairing = tick < 30;
+    wild.pairing = tick < 80;
     wild.found = static_cast<Found>(tick % 4);
     if (tick > 20) wild.pairingLeft = 0;
     draw(wild, canvas);

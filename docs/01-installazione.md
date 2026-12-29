@@ -2,10 +2,10 @@
 
 ## Flash dal browser (consigliato)
 
-1. Apri <https://filippobenozzi.github.io/sheltr-esp/> con **Chrome**, **Edge** o **Opera** su desktop
+1. Apri il portale, *Tools → Firmware*, con **Chrome**, **Edge** o **Opera** su desktop
    (Web Serial non è disponibile su Safari, Firefox e browser mobili).
 2. Collega la T-ETH-Lite ESP32S3 al computer.
-3. Premi **Installa Cerebro ETH S3**, scegli la porta seriale e conferma.
+3. Scegli **Cerebro ETH S3** e la porta seriale, poi conferma.
 4. Al termine la scheda si riavvia da sola: la pagina mostra anche il log seriale se lasci la porta aperta.
 
 La pagina scrive l'immagine completa (`bootloader` + tabella partizioni + applicazione) a offset `0x0`,
@@ -29,8 +29,7 @@ pip install esptool
 esptool.py --chip esp32s3 --port /dev/tty.usbserial-0001 --baud 921600 write_flash 0x0 sheltr-esp-merged.bin
 ```
 
-Il file `sheltr-esp-merged.bin` si scarica dalla pagina di flash
-(`/firmware/sheltr-esp-merged.bin`) o dalle [release](https://github.com/filippobenozzi/sheltr-esp/releases).
+Il file `sheltr-esp-merged.bin` esce dalla [compilazione](09-sviluppo.md#comandi), in `.pio/build/t-eth-lite-esp32s3/`.
 
 Per partire da una flash pulita:
 

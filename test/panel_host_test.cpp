@@ -1,4 +1,4 @@
-// Verifica sull'host la logica dei tasti in modalita' termostato e dell'avviso di corrente.
+// Verifica sull'host la logica dei tasti sotto il display e dell'avviso di corrente.
 //
 //   c++ -std=c++17 -I src test/panel_host_test.cpp -o /tmp/panel_test && /tmp/panel_test
 
@@ -29,6 +29,7 @@ struct Bench {
   float setpoint = 21.0f;
   int orders = 0;
   int turns = 0;
+  int page = 0;  // dove si arriva, contando avanti e indietro
   int pairs = 0;
   int closes = 0;
   std::string shown;  // le cifre del conto alla rovescia
@@ -38,7 +39,9 @@ struct Bench {
   void run(uint32_t ms) {
     for (const uint32_t end = now + ms; now != end; now++) {
       controls.update(raw, on, setpoint, now);
-      if (controls.takeTurn()) turns++;
+      const int turn = controls.takeTurn();
+      turns += turn != 0;
+      page += turn;
       if (controls.takePair()) pairs++;
       if (controls.takeClose()) closes++;
       const int left = controls.countdown(now);
@@ -313,14 +316,73 @@ int main() {
     check("scorrendo con + il - non cambia pagina", bench.turns == 0 && bench.controls.pending());
   }
   {
+    // Niente da regolare: prese, sonde, informazioni, o temperatura nascosta.
     Bench bench;
     bench.raw.locked = true;
+    bench.raw.plus = true;
+    bench.run(400);
+    const bool waits = bench.turns == 0;  // potrebbe essere l'inizio dei due insieme
+    bench.raw.plus = false;
+    bench.run(100);
+    const bool forward = bench.page == 1;
     bench.tap(&Controls::Raw::plus, 3000);
-    bench.tap(&Controls::Raw::minus);
-    const bool still = !bench.controls.pending();
-    bench.raw.plus = bench.raw.minus = true;
+    const bool once = bench.page == 2;
+    for (int i = 0; i < 3; i++) bench.tap(&Controls::Raw::minus);
+    check("senza temperatura: + va avanti e - torna indietro, una pagina a tocco",
+          waits && forward && once && bench.page == -1 && bench.turns == 5 && !bench.controls.pending() && bench.orders == 0);
+    bench.page = 0;
+    for (const auto first : {&Controls::Raw::minus, &Controls::Raw::plus}) {
+      const auto second = first == &Controls::Raw::minus ? &Controls::Raw::plus : &Controls::Raw::minus;
+      bench.raw.*first = true;
+      bench.run(200);
+      bench.raw.*second = true;
+      bench.run(200);
+      bench.raw.*first = false;
+      bench.run(200);
+      bench.raw.*second = false;
+      bench.run(200);
+    }
+    check("i due insieme restano una pagina avanti sola", bench.page == 2 && bench.turns == 7);
+    bench.tap(&Controls::Raw::power, 1500);
+    const bool info = bench.controls.info(bench.now);
+    bench.tap(&Controls::Raw::plus);
+    check("con la rete a schermo il primo tocco la chiude soltanto", info && !bench.controls.info(bench.now) && bench.page == 2);
+  }
+  {
+    // Una presa: il tasto centrale accende e spegne, - e + non toccano niente.
+    Bench bench;
+    bench.raw.locked = true;
+    bench.on = false;
+    bench.tap(&Controls::Raw::power);
+    const bool lit = bench.on && bench.orders == 1 && bench.last.power == 1 && !bench.last.hasSetpoint;
+    bench.tap(&Controls::Raw::power);
+    check("presa: il tasto centrale accende e spegne", lit && !bench.on && bench.orders == 2 && bench.turns == 0);
+    // Sonda e informazioni: non c'e' niente da accendere, ma la pressione lunga resta.
+    bench.raw.passive = true;
+    bench.tap(&Controls::Raw::power);
+    const bool nothing = bench.orders == 2;
+    bench.tap(&Controls::Raw::power, 1500);
+    const bool info = bench.controls.info(bench.now);
+    bench.raw.pairing = true;
+    bench.raw.power = true;
+    bench.run(11700);
+    bench.raw.power = false;
     bench.run(200);
-    check("temperatura nascosta: non si regola, ma le pagine si cambiano", still && bench.turns == 1 && bench.orders == 0);
+    check("sonda: il centrale non comanda, ma apre rete e pairing", nothing && info && bench.pairs == 1 && bench.orders == 2);
+  }
+  {
+    // Si passa da una presa a un termostato tenendo ancora premuto: non deve cambiare la temperatura.
+    Bench bench;
+    bench.raw.locked = true;
+    bench.raw.minus = true;
+    bench.run(100);
+    bench.raw.plus = true;
+    bench.run(100);
+    bench.raw.locked = false;
+    bench.run(3000);
+    bench.raw.minus = bench.raw.plus = false;
+    bench.run(5000);
+    check("arrivando su un termostato i tasti ancora premuti non lo regolano", bench.page == 1 && bench.orders == 0 && !bench.controls.pending());
   }
   {
     Bench bench;

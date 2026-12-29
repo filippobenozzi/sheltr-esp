@@ -33,7 +33,8 @@ void loop();
 // false = non e' partito e non partira' (collegamento spento, messaggio troppo grande).
 // Un `event` resta in coda finche' il portale non lo conferma, anche se cade la linea; una
 // `config` piu' recente prende il posto di quella che non e' ancora partita.
-bool send(const String &sub, String payload);
+// `keep` = false per un `event` che dopo un po' non vale piu' (com'e' andato un comando).
+bool send(const String &sub, String payload, bool keep = true);
 
 void setAccess(Access access);
 

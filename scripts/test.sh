@@ -28,10 +28,11 @@ cp src/schedules.* "$work/schedules"
 cp src/settings.* src/json_utils.h src/board_pins.h "$work/settings"
 cp src/zigbee_link.* src/link_codec.* src/protocol.* src/settings.* src/json_utils.h src/board_pins.h "$work/zigbee_link"
 
-names="link smtp display panel onboard zigbee schedules settings zigbee_link"
+names="link orders smtp display panel onboard zigbee schedules settings zigbee_link"
 sources() {
   case "$1" in
     link) echo "-I src test/link_codec_host_test.cpp src/link_codec.cpp src/link_stream.cpp" ;;
+    orders) echo "-I src test/cloud_orders_host_test.cpp src/cloud_orders.cpp" ;;
     smtp) echo "-I src test/smtp_session_host_test.cpp src/smtp_session.cpp" ;;
     display) echo "-I src test/display_host_test.cpp src/display_layout.cpp" ;;
     panel) echo "-I src test/panel_host_test.cpp" ;;

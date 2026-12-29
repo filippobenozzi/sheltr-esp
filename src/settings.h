@@ -234,8 +234,8 @@ struct PowerCfg {
 
 // Display del Cerebro Remote.
 struct DisplayCfg {
-  bool showThermostat = false;  // false = rete, indirizzo e Zigbee
-  std::vector<String> thermostats;  // canali (<scheda>-c<n>) comandati dai tre tasti, uno per pagina
+  bool showPages = false;     // false = rete, indirizzo e Zigbee
+  std::vector<String> pages;  // canali (<scheda>-c<n>), uno per pagina: termostati, prese e luci, sonde
 };
 
 // Notifiche via email mandate dal gateway stesso. Servono quando non c'e' il

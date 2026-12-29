@@ -21,9 +21,8 @@ quello collaudato) e **Cerebro Remote S3** (ESP32-S3-Zero, stesse funzioni, **no
 
 ## Installazione
 
-I due micro si programmano **uno alla volta**, ciascuno dalla propria USB, dalla
-[pagina di flash](https://filippobenozzi.github.io/sheltr-esp/), dal portale (*Tools → Firmware*, che aggiornando
-tiene la configurazione) oppure da riga di comando:
+I due micro si programmano **uno alla volta**, ciascuno dalla propria USB, dal
+portale (*Tools → Firmware*, che aggiornando tiene la configurazione) oppure da riga di comando:
 
 ```bash
 # U1, gateway: secondo il modulo montato
@@ -51,7 +50,7 @@ non ricevere le risposte.
 | In rete | nome del WiFi, **IP locale**, `cerebro.local`, dispositivi Zigbee |
 | Tasto centrale tenuto premuto | conto alla rovescia, poi il [pairing Zigbee](#pairing-coi-tasti) |
 | Pairing Zigbee | tempo che resta, poi dispositivo trovato e **indirizzo AlgoDomo** che ha preso |
-| Modalità termostato | nome, giorno e ora, **temperatura** in grande, setpoint, indirizzo di rete |
+| Pagine a scelta | [termostati, prese, sonde e informazioni](#pagine-del-display), una per pagina |
 | Tre tasti premuti insieme | conto alla rovescia del [riavvio](#riavvio-coi-tasti) |
 
 Una **guida in PDF** con tutte le schermate, in formato A5, si scarica dal portale (*Tools → Firmware*) e dalla pagina del
@@ -62,27 +61,30 @@ Nelle schermate di rete ci sono in alto giorno e ora, in basso alimentazione (`R
 La password dell'hotspot è in chiaro sul display: quando il dispositivo è senza rete chi vede il quadro può comandare la
 casa; per il resto, WiFi compreso, serve la password di Configurazione. Quella dell'hotspot si cambia in *Configurazione → Rete*.
 
-### Modalità termostato
+### Pagine del display
 
-In *Configurazione → Display e tasti* scegli **Termostato** e quali comandare, fra quelli sul bus, quelli Zigbee e i relè a
-bordo: ognuno ha la sua **pagina**. Da quel momento i tre tasti servono a loro:
+In *Configurazione → Display e tasti* scegli **Pagine a scelta** e spunta che cosa vedere, fra schede sul bus, dispositivi
+Zigbee, relè e sonda a bordo. Ognuno ha la sua **pagina**; in fondo se ne aggiunge una con le informazioni.
 
-| Tasto | Cosa fa |
-|---|---|
-| sinistro | abbassa di mezzo grado (tenuto premuto, scorre) |
-| centrale | accende e spegne |
-| destro | alza di mezzo grado (tenuto premuto, scorre) |
-| sinistro e destro insieme | passa alla pagina dopo; tenendone premuto uno, ogni tocco dell'altro ne passa una |
+| Pagina | Cosa mostra | Centrale | Sinistro e destro |
+|---|---|---|---|
+| **Termostato** | temperatura in grande, setpoint, fiamma o fiocco di neve | accende e spegne | − e + di mezzo grado (tenuti premuti, scorrono) |
+| **Presa, luce, relè** (dalla 0.9.6) | interruttore, *ACCESO* o *SPENTO* | accende e spegne | pagina prima e pagina dopo |
+| **Sonda** (dalla 0.9.6) | temperatura in grande | — | pagina prima e pagina dopo |
+| **Informazioni** (dalla 0.9.6) | rete, nome e IP, portale, dispositivi Zigbee, corrente, versione | — | pagina prima e pagina dopo |
 
-Accanto alla temperatura una **fiamma** dice che sta riscaldando, un **fiocco di neve** che sta raffrescando; in pausa non c'è
-niente. A sinistra compare una pila quando manca la corrente e si va a batteria. In fondo c'è l'**indirizzo di rete**, che
-lascia il posto agli avvisi (*Invio tra poco*, *Non risponde*, *Non collegato*), e a destra i pallini delle pagine, se sono
-più di una. Dopo un riavvio si riparte dalla prima.
+Sinistro e destro **insieme** passano sempre alla pagina dopo; tenendone premuto uno, ogni tocco dell'altro ne passa una.
+Dove i due tasti cambiano pagina, in basso ci sono **‹** e **›** al posto di − e +.
+
+Sui termostati una **fiamma** dice che sta riscaldando, un **fiocco di neve** che sta raffrescando; in pausa non c'è niente.
+A sinistra compare una pila quando manca la corrente e si va a batteria. In fondo c'è l'**indirizzo di rete**, che lascia il
+posto agli avvisi (*Invio tra poco*, *Non risponde*, *Non collegato*), e a destra i pallini delle pagine. Dopo un riavvio
+si riparte dalla prima.
 
 La temperatura scelta parte **dopo 3 secondi** di pausa, come dall'interfaccia web, fra 5 e 30 °C. Accendendo con un
-valore appena scelto parte subito quello; spegnendo lo si annulla; cambiando pagina parte subito.
+valore appena scelto parte subito quello; spegnendo lo si annulla; cambiando pagina parte subito. Una presa cambia subito.
 
-Con la modalità attiva i tasti non fanno scattare gli ingressi 3–5.
+Con le pagine attive i tasti non fanno scattare gli ingressi 3–5.
 
 ### Pairing coi tasti
 
@@ -159,7 +161,7 @@ In *Configurazione → Dispositivi Zigbee*:
 
 | Collegamento | Che cosa succede |
 |---|---|
-| termostato sul display | il display torna alla schermata di rete, i tasti tornano ingressi |
+| pagina del display | viene tolta; se era l'unica torna la schermata di rete e i tasti tornano ingressi |
 | azioni in una sequenza | spariscono; le attese restano, così il resto parte agli stessi tempi |
 | sequenza che comandava solo quello | resta, ma vuota: non fa più niente |
 | orari del dispositivo | eliminati |
@@ -335,7 +337,7 @@ Se la sonda è dentro il quadro legge più caldo della stanza: in *Avanzate* c'�
 | Relè 1 / 2 | 19 / 18 | 10 / 11 |
 
 I due ingressi e i tasti sono gli ingressi digitali 1–5 e si assegnano come su Cerebro ETH S3 (i tasti, finché il display
-non è in modalità termostato). Sul pannello, da sinistra, i tasti sono 3, 2 e 1. I relè si usano da
+non mostra le pagine a scelta). Sul pannello, da sinistra, i tasti sono 3, 2 e 1. I relè si usano da
 [Relè e sonda](#relè-e-sonda-a-bordo).
 
 Sul PCB attuale RX del transceiver, sonda Dallas e I2C hanno le resistenze o l'uscita a **5 V**, mentre i pin

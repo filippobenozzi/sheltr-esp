@@ -420,10 +420,14 @@ void Coordinator::planSetup(Interview &current, const Device &target) {
     current.actions.push_back(std::move(action));
   };
 
+  // Lettura che fa l'hub Tuya all'aggancio: molti modelli senza non raccontano niente, e alcune
+  // prese (TS011F) restano a meta' della configurazione. Una volta sola per dispositivo.
+  bool greeted = false;
+  const bool tuyaMade = target.manufacturer.compare(0, 3, "_TZ") == 0;
   for (const Endpoint &item : target.endpoints) {
     if (item.id == 242) continue;
-    if (item.hasIn(tuya::CLUSTER)) {
-      // Lettura che fa l'hub Tuya all'aggancio: molti modelli senza non raccontano niente.
+    if (item.hasIn(tuya::CLUSTER) || (tuyaMade && !greeted && item.hasIn(CL_BASIC))) {
+      greeted = true;
       add(SetupAction::Type::Message, item.id, CL_BASIC,
           readAttributes(0, {0x0004, 0x0000, 0x0001, 0x0005, 0x0007, 0xFFFE}));
     }

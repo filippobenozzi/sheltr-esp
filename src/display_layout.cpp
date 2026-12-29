@@ -139,18 +139,19 @@ void icon(Canvas &out, size_t page, size_t left, const uint16_t (&rows)[16]) {
 }
 
 // Un pallino per pagina, pieno quello della pagina che si guarda; se sono tante, "7/12".
-void pageMarks(Canvas &out, size_t page, unsigned current, unsigned total) {
+// `right`: la colonna dove finiscono.
+void pageMarks(Canvas &out, size_t page, unsigned current, unsigned total, size_t right = WIDTH) {
   if (total < 2) return;
   if (total > 6) {
     const std::string text = std::to_string(current + 1) + "/" + std::to_string(total);
     const size_t width = smallWidth(text);
-    if (width < WIDTH) small(out, page, text, WIDTH - width);
+    if (width < right) small(out, page, text, right - width);
     return;
   }
   static const uint8_t ring[5] = {0x1C, 0x22, 0x22, 0x22, 0x1C};
   static const uint8_t disc[5] = {0x1C, 0x3E, 0x3E, 0x3E, 0x1C};
   for (unsigned i = 0; i < total; i++) {
-    memcpy(out.pages[page] + WIDTH - (total - i) * 7 + 2, i == current ? disc : ring, sizeof(ring));
+    memcpy(out.pages[page] + right - (total - i) * 7 + 2, i == current ? disc : ring, sizeof(ring));
   }
 }
 
@@ -250,32 +251,16 @@ std::string degrees(float value) {
   return text;
 }
 
-void drawThermostat(const View &view, Canvas &out) {
-  // Il nome a sinistra (a pezzi, se e' lungo), giorno e ora a destra.
+// In cima il nome a sinistra (a pezzi, se e' lungo), giorno e ora a destra.
+void header(const View &view, Canvas &out, const std::string &name) {
   const std::string when = view.hasTime ? view.date.substr(0, 5) + " " + view.time.substr(0, 5) : "";
   const size_t clock = smallWidth(when);
   small(out, 0, when, WIDTH - clock);
-  small(out, 0, fitSmall(plain(view.name), view.tick, WIDTH - clock - (clock ? 6 : 0)), 0);
+  small(out, 0, fitSmall(name, view.tick, WIDTH - clock - (clock ? 6 : 0)), 0);
+}
 
-  if (view.hasRoom && view.room > -100 && view.room < 100) centerBig(out, 1, degrees(view.room), true);
-  else centerTall(out, 2, "--.-");
-  // Ai lati del numero, sopra - e +. In pausa non si mostra niente.
-  if (view.battery && view.hasBattery) icon(out, 2, 0, BATTERY);
-  if (view.on && view.running && view.reachable) icon(out, 2, WIDTH - 16, view.cooling ? SNOWFLAKE : FLAME);
-
-  // Sopra i tasti: quello di sinistra abbassa, quello di destra alza.
-  if (view.locked) {
-    centerTall(out, 5, view.on ? "ACCESO" : "SPENTO");
-  } else {
-    const std::string value = view.on || view.pending ? "Set " + degrees(view.setpoint) + DEGREE : "SPENTO";
-    const size_t room = COLUMNS - 2;
-    const size_t before = value.size() < room ? (room - value.size()) / 2 : 0;
-    std::string line = "-" + std::string(before, ' ') + value.substr(0, room);
-    line.resize(COLUMNS - 1, ' ');
-    centerTall(out, 5, line + "+");
-  }
-
-  // In fondo l'indirizzo, che lascia il posto a quello che c'e' da sapere del termostato.
+// In fondo l'indirizzo, che lascia il posto a quello che c'e' da sapere, e i pallini delle pagine.
+void footer(const View &view, Canvas &out) {
   small(out, 7,
         view.sending         ? "Invio..."
         : view.failed        ? "Non risponde"
@@ -285,6 +270,125 @@ void drawThermostat(const View &view, Canvas &out) {
                              : view.ip.substr(0, 15),
         0);
   pageMarks(out, 7, view.page, view.pages);
+}
+
+// Sopra i tasti di lato che cosa fanno, in mezzo `text`.
+void keys(Canvas &out, char left, const std::string &text, char right) {
+  const size_t room = COLUMNS - 2;
+  const std::string middle = text.substr(0, room);
+  std::string line = left + std::string((room - middle.size()) / 2, ' ') + middle;
+  line.resize(COLUMNS - 1, ' ');
+  centerTall(out, 5, line + right);
+}
+
+// Dove non c'e' niente da regolare - e + sfogliano le pagine.
+void browse(const View &view, Canvas &out, const std::string &text) {
+  keys(out, view.pages > 1 ? '<' : ' ', text, view.pages > 1 ? '>' : ' ');
+}
+
+void centerRoom(const View &view, Canvas &out) {
+  if (view.hasRoom && view.room > -100 && view.room < 100) centerBig(out, 1, degrees(view.room), true);
+  else centerTall(out, 2, "--.-");
+}
+
+void drawThermostat(const View &view, Canvas &out) {
+  header(view, out, plain(view.name));
+  centerRoom(view, out);
+  // Ai lati del numero, sopra - e +. In pausa non si mostra niente.
+  if (view.battery && view.hasBattery) icon(out, 2, 0, BATTERY);
+  if (view.on && view.running && view.reachable) icon(out, 2, WIDTH - 16, view.cooling ? SNOWFLAKE : FLAME);
+
+  // Sopra i tasti: quello di sinistra abbassa, quello di destra alza.
+  if (view.locked) browse(view, out, view.on ? "ACCESO" : "SPENTO");
+  else keys(out, '-', view.on || view.pending ? "Set " + degrees(view.setpoint) + DEGREE : "SPENTO", '+');
+  footer(view, out);
+}
+
+// Un interruttore a levetta alto come il numero dei termostati: pieno e a destra = acceso, vuoto e
+// a sinistra = spento, senza levetta = non si sa.
+void centerToggle(Canvas &out, size_t page, bool on, bool known) {
+  constexpr int W = 52;
+  constexpr int H = 24;
+  constexpr int R = H / 2;
+  const size_t left = (WIDTH - W) / 2;
+  // Distanza (al quadrato, in mezzi pixel) dal centro di un cerchio alto quanto l'interruttore.
+  const auto away = [](int x, int y, int center) {
+    const int dx = 2 * (x - center) + 1;
+    const int dy = 2 * (y - R) + 1;
+    return dx * dx + dy * dy;
+  };
+  const auto within = [](int distance, int radius) { return distance <= 4 * radius * radius; };
+  for (int x = 0; x < W; x++) {
+    uint32_t column = 0;
+    for (int y = 0; y < H; y++) {
+      const int nearest = away(x, y, x < R ? R : x >= W - R ? W - R : x);
+      const bool body = within(nearest, R);
+      const bool border = body && !within(nearest, R - 2);
+      const bool knob = known && within(away(x, y, on ? W - R : R), R - 5);
+      if (known && on ? body && !knob : border || knob) column |= 1UL << y;
+    }
+    const uint32_t lowered = column << 4;
+    for (size_t i = 0; i < 4; i++) {
+      out.pages[page + i][left + static_cast<size_t>(x)] = static_cast<uint8_t>(lowered >> (i * 8));
+    }
+  }
+}
+
+void drawSwitch(const View &view, Canvas &out) {
+  header(view, out, plain(view.name));
+  centerToggle(out, 1, view.on, view.known);
+  if (view.battery && view.hasBattery) icon(out, 2, 0, BATTERY);
+  browse(view, out, !view.known ? "---" : view.on ? "ACCESO" : "SPENTO");
+  footer(view, out);
+}
+
+void drawProbe(const View &view, Canvas &out) {
+  header(view, out, plain(view.name));
+  centerRoom(view, out);
+  if (view.battery && view.hasBattery) icon(out, 2, 0, BATTERY);
+  browse(view, out, "Temperatura");
+  footer(view, out);
+}
+
+// Una riga delle informazioni: che cosa a sinistra, com'e' a destra.
+void infoLine(const View &view, Canvas &out, size_t page, const char *label, const std::string &value) {
+  const size_t from = smallWidth(label) + 6;
+  const std::string text = fitSmall(value, view.tick, WIDTH - from);
+  small(out, page, label, 0);
+  small(out, page, text, WIDTH - smallWidth(text));
+}
+
+void drawInfo(const View &view, Canvas &out) {
+  header(view, out, "Info");
+  const std::string ssid = plain(view.ssid);
+  if (view.hotspot) {
+    infoLine(view, out, 1, "Rete WiFi", ssid);
+    infoLine(view, out, 2, "Password", view.password.empty() ? "nessuna" : plain(view.password));
+  } else {
+    infoLine(view, out, 1, "Rete", view.ip.empty() ? "in collegamento" : ssid.empty() ? "via cavo" : ssid);
+    infoLine(view, out, 2, "Nome", view.host);
+  }
+  infoLine(view, out, 3, "IP", view.ip.empty() ? "nessuno" : view.ip);
+  // Finche' va aggiunto a una casa si alternano lo stato e il codice da scrivere nel portale.
+  infoLine(view, out, 4, "Portale",
+           view.cloud == "paired"    ? "collegato"
+           : view.cloud == "pending" ? view.tick % 2 ? view.cloudCode : "da aggiungere"
+           : view.cloud == "denied"  ? "rifiutato"
+           : view.cloud == "off"     ? "spento"
+                                     : "non collegato");
+  if (view.zigbee) {
+    infoLine(view, out, 5, "Zigbee",
+             view.zigbeeState == "starting" ? "avvio"
+             : view.zigbeeState != "ready"  ? "guasto"
+             : view.missing > 0 ? std::to_string(view.devices) + ", " + std::to_string(view.missing) + " assent" + (view.missing == 1 ? "e" : "i")
+                                : std::to_string(view.devices) + " dispositiv" + (view.devices == 1 ? "o" : "i"));
+  }
+  if (view.hasMains) infoLine(view, out, 6, "Corrente", !view.battery ? "presente" : view.hasBattery ? "a batteria" : "dalla USB");
+  // In fondo, sopra i tasti di lato, come si sfoglia.
+  small(out, 7, view.pages > 1 ? "<  v" + view.firmware : "v" + view.firmware, 0);
+  if (view.pages < 2) return;
+  small(out, 7, ">", WIDTH - smallWidth(">"));
+  pageMarks(out, 7, view.page, view.pages, WIDTH - 10);
 }
 
 void centerSmall(Canvas &out, size_t page, const std::string &text) {
@@ -379,9 +483,12 @@ void draw(const View &view, Canvas &out) {
     drawPairing(view, out);
     return;
   }
-  if (view.thermostat) {
-    drawThermostat(view, out);
-    return;
+  switch (view.screen) {
+    case Screen::Thermostat: drawThermostat(view, out); return;
+    case Screen::Switch: drawSwitch(view, out); return;
+    case Screen::Probe: drawProbe(view, out); return;
+    case Screen::Info: drawInfo(view, out); return;
+    case Screen::Network: break;
   }
   const std::string ssid = plain(view.ssid);
 

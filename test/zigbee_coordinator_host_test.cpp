@@ -472,6 +472,17 @@ static void testPlugs() {
     check("  si accende e si spegne al suo indirizzo", bench.command(200, 0x51, {0x41}) && bench.lastPoll(200)[4] == 1 &&
                                                            bench.command(200, 0x51, {0x53}) && bench.lastPoll(200)[4] == 0);
   }
+  // La lettura con cui l'hub Tuya saluta i suoi: una sola, anche con piu' prese, e solo a loro.
+  for (const char *maker : {"_TZ3210_2putqrmw", "ACME"}) {
+    Bench bench;
+    Fake device = fake(61, {ep(1, 0x0051, {CL_BASIC, CL_ONOFF}), ep(2, 0x0051, {CL_BASIC, CL_ONOFF})});
+    device.manufacturer = maker;
+    device.model = "TS011F";
+    bench.join(device);
+    int greetings = 0;
+    for (const auto &m : device.received) greetings += m.first == CL_BASIC && m.second.size() == 15 && m.second[13] == 0xFE && m.second[14] == 0xFF;
+    check(std::string("saluto dell'hub Tuya: ") + maker, bench.dev(device).ready && greetings == (maker[0] == '_' ? 1 : 0));
+  }
   Bench bench;
   Fake strip = fake(60, {ep(1, 0x0051, {CL_BASIC, CL_ONOFF}), ep(2, 0x0051, {CL_BASIC, CL_ONOFF})});
   bench.join(strip);

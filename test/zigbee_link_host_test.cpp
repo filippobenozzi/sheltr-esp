@@ -134,8 +134,8 @@ int main() {
 
   // Il display e una sequenza usano la valvola.
   const String board = cfg::findBoardByZigbee(VALVE)->id;
-  cfg::config().display.showThermostat = true;
-  cfg::config().display.thermostats = {cfg::entityId(board, 1)};
+  cfg::config().display.showPages = true;
+  cfg::config().display.pages = {cfg::entityId(board, 1)};
   cfg::Sequence sequence;
   sequence.id = "notte";
   cfg::SequenceStep step;
@@ -147,7 +147,7 @@ int main() {
   const uint32_t revision = cfg::config().revision;
   check(zigbee::remove(VALVE, error) && !shown(VALVE), "tolta: sparisce subito");
   check(cfg::findBoardByZigbee(VALVE) == nullptr && cfg::config().boards.size() == 1, "con la sua scheda");
-  check(!cfg::config().display.showThermostat && cfg::config().sequences[0].steps.empty(), "e i suoi collegamenti");
+  check(!cfg::config().display.showPages && cfg::config().sequences[0].steps.empty(), "e i suoi collegamenti");
   check(sequences::stopped.size() == 1 && panel::reconfigured == 1, "sequenza fermata, display avvisato");
   check(zigbee::pairingLeft() == 0 && g_sent[g_sent.size() - 2].body.find("\"sec\":0") != std::string::npos, "il pairing si chiude prima");
   run(3000);
@@ -266,9 +266,9 @@ int main() {
   check(zigbee::pair(180, error), "pairing");
   replyDevice(VALVE);
   run(1000);
-  cfg::config().display.showThermostat = true;
-  cfg::config().display.thermostats = {cfg::entityId(cfg::findBoardByZigbee(VALVE)->id, 1)};
-  check(zigbee::reset(error) && cfg::config().boards.empty() && !cfg::config().display.showThermostat, "rete da zero");
+  cfg::config().display.showPages = true;
+  cfg::config().display.pages = {cfg::entityId(cfg::findBoardByZigbee(VALVE)->id, 1)};
+  check(zigbee::reset(error) && cfg::config().boards.empty() && !cfg::config().display.showPages, "rete da zero");
 
   zigbee::restart();
   check(g_sent.back().sub == "restart", "riavvio anche del coordinatore");
